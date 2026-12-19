@@ -1,0 +1,144 @@
+package li.gkd.app.agent;
+
+import android.app.Application;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.Rect;
+import android.view.accessibility.AccessibilityNodeInfo;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
+import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowAccessibilityNodeInfo;
+import org.robolectric.shadows.ShadowPackageManager;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+@SuppressWarnings("deprecation")
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = {26, 33}, application = Application.class, manifest = Config.NONE)
+public class AndroidAgentActionsTest {
+    private static final String PACKAGE = "org.example.agentfixture";
+
+    private static AccessibilityNodeInfo node(String packageName) {
+        AccessibilityNodeInfo node = AccessibilityNodeInfo.obtain();
+        node.setPackageName(packageName);
+        node.setClassName("android.widget.EditText");
+        node.setText("initial");
+        node.setBoundsInScreen(new Rect(0, 0, 100, 100));
+        node.setVisibleToUser(true);
+        node.setEnabled(true);
+        node.setEditable(true);
+        return node;
+    }
+
+    private static AndroidAgentActions actions(AccessibilityNodeInfo mapped) {
+        return new AndroidAgentActions(
+                (observationId, nodeId) ->
+                        "obs-1".equals(observationId) && "n1".equals(nodeId) ? mapped : null,
+                new AgentAppPackages(Collections.singletonMap("fixture", PACKAGE)));
+    }
+
+    @Test
+    public void onlyCurrentMappedNodeIsAcceptedAndRefreshedAsCopy() {
+        AccessibilityNodeInfo original = node(PACKAGE);
+        AccessibilityNodeInfo root = node(PACKAGE);
+        AndroidAgentActions actions = actions(original);
+
+        AndroidAgentActions.NodeResolution accepted =
+                actions.resolveNode(AgentAction.click("obs-1", "n1"), root);
+        assertNull(accepted.failure);
+        assertNotNull(accepted.node);
+        assertNotSame(original, accepted.node);
+        assertEquals("initial", accepted.node.getText().toString());
+
+        assertEquals(AgentActionResult.Code.NODE_NOT_FOUND,
+                actions.resolveNode(AgentAction.click("old-obs", "n1"), root).failure.code);
+        assertEquals(AgentActionResult.Code.NODE_NOT_FOUND,
+                actions.resolveNode(AgentAction.click("obs-1", "n99"), root).failure.code);
+
+        Shadows.shadowOf(original).setRefreshReturnValue(false);
+        assertEquals(AgentActionResult.Code.STALE_NODE,
+                actions.resolveNode(AgentAction.click("obs-1", "n1"), root).failure.code);
+    }
+
+    @Test
+    public void foreignDisabledHiddenAndNonEditableNodesAreRejected() {
+        AccessibilityNodeInfo original = node(PACKAGE);
+        AccessibilityNodeInfo root = node(PACKAGE);
+        AndroidAgentActions actions = actions(original);
+        AgentAction click = AgentAction.click("obs-1", "n1");
+
+        assertEquals(AgentActionResult.Code.STALE_NODE,
+                actions.resolveNode(click, node("org.example.other")).failure.code);
+        original.setEnabled(false);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                actions.resolveNode(click, root).failure.code);
+        original.setEnabled(true);
+        original.setVisibleToUser(false);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                actions.resolveNode(click, root).failure.code);
+        original.setVisibleToUser(true);
+        original.setBoundsInScreen(new Rect());
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                actions.resolveNode(click, root).failure.code);
+        original.setBoundsInScreen(new Rect(0, 0, 100, 100));
+        original.setEditable(false);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                actions.resolveNode(AgentAction.input("obs-1", "n1", "text"), root).failure.code);
+    }
+
+    @Test
+    public void inputUsesSetTextActionIncludingUnicodeAndEmptyText() {
+        AccessibilityNodeInfo target = node(PACKAGE);
+        ShadowAccessibilityNodeInfo shadow = Shadows.shadowOf(target);
+        List<String> texts = new ArrayList<>();
+        shadow.setOnPerformActionListener((action, arguments) -> {
+            assertEquals(AccessibilityNodeInfo.ACTION_SET_TEXT, action);
+            String text = arguments.getCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE).toString();
+            texts.add(text);
+            return !text.isEmpty();
+        });
+
+        AndroidAgentActions actions = actions(target);
+        assertTrue(actions.setText(target, "蓝牙 Bluetooth"));
+        assertFalse(actions.setText(target, ""));
+        assertEquals(java.util.Arrays.asList("蓝牙 Bluetooth", ""), texts);
+    }
+
+    @Test
+    public void launchUsesResolvedPackageAndPropagatesUnavailableApp() {
+        Application app = RuntimeEnvironment.getApplication();
+        ShadowPackageManager packages = Shadows.shadowOf(app.getPackageManager());
+        ComponentName activity = new ComponentName(PACKAGE, PACKAGE + ".MainActivity");
+        packages.addActivityIfNotPresent(activity);
+        IntentFilter filter = new IntentFilter(Intent.ACTION_MAIN);
+        filter.addCategory(Intent.CATEGORY_LAUNCHER);
+        packages.addIntentFilterForActivity(activity, filter);
+
+        AndroidAgentActions actions = actions(null);
+        assertTrue(actions.openApp(app, "fixture").isSuccess());
+        Intent launched = Shadows.shadowOf(app).getNextStartedActivity();
+        assertNotNull(launched);
+        assertEquals(activity, launched.getComponent());
+        assertTrue((launched.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0);
+
+        assertEquals(AgentActionResult.Code.PACKAGE_NOT_FOUND,
+                actions.openApp(app, "org.example.missing").code);
+        assertNull(Shadows.shadowOf(app).getNextStartedActivity());
+    }
+}
