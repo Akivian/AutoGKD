@@ -1,4 +1,13 @@
 # AutoGKD
+
+> **已归档 · Technical Spike · [从团队技术导览开始阅读](docs/prototype/README.md)**
+>
+> 本分支保存一次已结束的 Android Agent 可行性探索，仅供参考，不再开发功能。正式项目从干净的 `dev` 开始，不从这里派生，也不整体合并本分支。理解设计和限制后可按需复用局部成果。架构、模块边界和接口由小组共同决定。
+>
+> **Reference, not Dependency** · 下面保留原项目愿景。自动学习、修复规则和沉淀 Skills 在本原型中均未实现。
+
+## 原项目愿景
+
 AutoGKD 是 GKD 的增强分支，在原版基础上引入了Agent模式。支持自动学习添加规则，并在失效时更新维护。
 在Agent模式下，AutoGKD可以替你自动化完成更多任务，并将其沉淀为Skills，使Agent在下一次以更少的token、更快的速度高效完成任务.
 

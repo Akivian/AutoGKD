@@ -149,10 +149,15 @@ object NotificationCatalog {
             stopService = ButtonService::class,
         )
 
-    fun debug(port: Int, localNetworkIps: List<String> = emptyList()) =
+    fun debug(
+        port: Int,
+        localNetworkIps: List<String> = emptyList(),
+        agentActive: Boolean = false,
+    ) =
         ForegroundNotification(
             key = ForegroundNotificationKey.Debug,
             titleResource = Res.string.debug_service_enabled,
+            textResource = if (agentActive) Res.string.agent_session_active else null,
             textValue =
                 localNetworkIps
                     .ifEmpty { listOf(Constants.loopbackHost) }

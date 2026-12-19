@@ -417,6 +417,7 @@
     <string name="debug_service_compact_label">调试服务</string>
     <string name="debug_service_description">通过浏览器连接调试</string>
     <string name="debug_service_enabled">调试服务已开启</string>
+    <string name="agent_session_active">Agent 会话运行中</string>
     <string name="debug_service_label">调试服务</string>
     <string name="debug_service_restart_success">调试服务重启成功</string>
     <string name="debug_service_start_failed">调试服务启动失败:%1$s</string>

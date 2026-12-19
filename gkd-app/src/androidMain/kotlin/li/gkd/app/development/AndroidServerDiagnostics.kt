@@ -5,6 +5,8 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import java.security.SecureRandom
+import kotlinx.coroutines.CoroutineScope
+import li.gkd.app.development.agent.AndroidAgentRoutes
 import li.gkd.app.development.matching.matchDebugRoutes
 import li.gkd.app.matching.MatchingRuntime
 import li.gkd.app.matching.diagnostics.startDiagnosticCapture
@@ -12,7 +14,11 @@ import li.gkd.app.storage.appStorage
 import org.json.JSONObject
 
 /** Created only in debuggable builds, once per DebugService lifetime. */
-class AndroidServerDiagnostics : AutoCloseable {
+class AndroidServerDiagnostics(scope: CoroutineScope) : AutoCloseable {
+    private val agent = AndroidAgentRoutes(scope)
+    val agentActive
+        get() = agent.active
+
     private val sessionLock = Any()
     @Volatile private var stopping = false
     private var ownedSession: String? = null
@@ -28,6 +34,7 @@ class AndroidServerDiagnostics : AutoCloseable {
             get("/health") { call.respond(mapOf("status" to "ready")) }
             appDebugRoutes()
             androidDebugRoutes()
+            agent.configure(this)
             matchDebugRoutes(
                 onSessionStarted = ::onSessionStarted,
                 startCapture = { request ->
@@ -59,17 +66,22 @@ class AndroidServerDiagnostics : AutoCloseable {
         synchronized(sessionLock) {
             if (!stopping) {
                 credentials.writeText(JSONObject().put("port", port).put("token", token).toString())
+                agent.publish()
             }
         }
 
     fun unpublish() {
-        synchronized(sessionLock) { credentials.delete() }
+        synchronized(sessionLock) {
+            agent.unpublish()
+            credentials.delete()
+        }
     }
 
     override fun close() {
         val session =
             synchronized(sessionLock) {
                 stopping = true
+                agent.unpublish()
                 ownedSession.also { ownedSession = null }
             }
         try {

@@ -203,3 +203,25 @@ Desktop 只能证明对应宿主的共享交互与业务结果，以下需按改
 - 更新弹窗、忽略版本、取消下载、真实更新渠道及 GitHub 上传。本机 HTTP 客户端测试只证明解码、下载内容和进度。
 
 Desktop 与 Android 视觉对照须统一页面状态、dp、字体、fontScale、实际 Insets 和颜色。Compose 截图不证明系统焦点、真实遮挡或 Android 像素一致性。
+## Android Agent Harness
+
+在测试设备上安装并打开 `gkdDebug`，授予无障碍权限，在订阅页关闭规则匹配，并允许调试服务通知。CLI 通过 ADB 连接该进程。调试通知会显示 Agent 会话状态，点击通知上的**停止**或在终端按 **Ctrl+C** 即可结束会话。
+
+```powershell
+pnpm app-tools agent --serial SERIAL --apps com.example.notes --operation observe --output .local/tests/agent/observation.json
+pnpm app-tools agent --serial SERIAL --apps com.example.notes --operation act --input .temp/agent/action.json
+pnpm app-tools agent --serial SERIAL --apps com.example.notes --operation run --input .temp/agent/actions.json
+pnpm app-tools agent --serial SERIAL --apps com.example.notes --operation run --task "Create a draft titled Harness check"
+```
+
+单步 `act` 可以提交 `{"type":"click","node":2,"observationId":"…"}`，ID 取自当前观察。脚本形式的 `run` 读取动作数组，自动绑定每一步的观察。
+
+- `click`、`long_press`、`scroll_forward`、`scroll_backward` 使用 `node`，`set_text` 还需要 `text`。
+- `tap` 使用屏幕像素坐标 `x`、`y`，`swipe` 还需要 `endX`、`endY`，可指定 `millis`。
+- `launch` 通过 `app` 选择包名或唯一应用名，`back` 和 `home` 使用当前观察，`wait` 的 `millis` 范围为 1 到 3000。
+
+动作结果报告 Android 的执行情况，任务结果由目标 App 的界面或独立测试断言核验。
+
+模型运行从电脑环境读取 `GKD_AGENT_MODEL` 和 `GKD_AGENT_API_KEY`。`GKD_AGENT_API_BASE` 可指定支持 JSON 模式的 Chat Completions API。任务及所选 App 的观察会发送给所配置的模型服务。运行轨迹默认省略界面和输入内容，需要记录这些内容时使用 `--record-observations --output FILE`。
+
+用 `agent --apps PACKAGE --operation replay --input TRACE.json --task TEXT` 可以脱离设备，对保存的观察重新运行模型决策。

@@ -417,6 +417,7 @@
     <string name="debug_service_compact_label">Debug service</string>
     <string name="debug_service_description">Connect through a browser to debug</string>
     <string name="debug_service_enabled">Debug service enabled</string>
+    <string name="agent_session_active">Agent session active</string>
     <string name="debug_service_label">Debug service</string>
     <string name="debug_service_restart_success">Debug service restarted</string>
     <string name="debug_service_start_failed">Failed to start debug service: %1$s</string>

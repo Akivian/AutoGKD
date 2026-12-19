@@ -72,7 +72,8 @@ class DebugService : LifecycleHookService() {
         ToastUtils.show(
             Res.string.service_started.getSync(Res.string.debug_service_compact_label.getSync()),
         )
-        diagnostics = if (META.debuggable) AndroidServerDiagnostics() else null
+        val diagnostics = if (META.debuggable) AndroidServerDiagnostics(lifecycleScope) else null
+        this.diagnostics = diagnostics
         var startedOnce = false
         lifecycleScope.launchLogged(Dispatchers.IO) {
             httpServerPortFlow.collectLatest { port ->
@@ -112,7 +113,11 @@ class DebugService : LifecycleHookService() {
                 }
                 startedOnce = true
                 try {
-                    awaitCancellation()
+                    if (diagnostics == null) awaitCancellation()
+                    diagnostics.agentActive.collect { active ->
+                        NotificationCatalog.debug(port, localNetworkIps, agentActive = active)
+                            .startForeground()
+                    }
                 } finally {
                     diagnostics?.unpublish()
                     httpServerFlow.compareAndSet(server, null)

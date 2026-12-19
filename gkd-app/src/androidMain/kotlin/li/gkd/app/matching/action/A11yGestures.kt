@@ -15,15 +15,19 @@ import li.gkd.app.matching.diagnostics.observeActionOperation
  * The system owns a submitted gesture. Cancelling its caller cannot retract it: keep the input lane
  * occupied until the completion/cancellation callback arrives.
  */
-suspend fun AccessibilityService.awaitGesture(gesture: GestureDescription): Boolean {
+suspend fun AccessibilityService.awaitGesture(
+    gesture: GestureDescription,
+    dispatch: (() -> Boolean) -> Boolean = { it() },
+): Boolean {
     currentCoroutineContext().ensureActive()
-    val result = withContext(NonCancellable) { dispatchAndAwaitGesture(gesture) }
+    val result = withContext(NonCancellable) { dispatchAndAwaitGesture(gesture, dispatch) }
     currentCoroutineContext().ensureActive()
     return result == GestureSegmentResult.Completed
 }
 
 private suspend fun AccessibilityService.dispatchAndAwaitGesture(
     gesture: GestureDescription,
+    dispatch: (() -> Boolean) -> Boolean = { it() },
 ): GestureSegmentResult {
     val capabilities = serviceInfo?.capabilities ?: 0
     if (capabilities and AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES == 0) {
@@ -32,19 +36,21 @@ private suspend fun AccessibilityService.dispatchAndAwaitGesture(
     val finished = CompletableDeferred<GestureSegmentResult>()
     val submitted =
         observeActionOperation("AccessibilityService.dispatchGesture") {
-            dispatchGesture(
-                gesture,
-                object : AccessibilityService.GestureResultCallback() {
-                    override fun onCompleted(gestureDescription: GestureDescription) {
-                        finished.complete(GestureSegmentResult.Completed)
-                    }
+            dispatch {
+                dispatchGesture(
+                    gesture,
+                    object : AccessibilityService.GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription) {
+                            finished.complete(GestureSegmentResult.Completed)
+                        }
 
-                    override fun onCancelled(gestureDescription: GestureDescription) {
-                        finished.complete(GestureSegmentResult.Cancelled)
-                    }
-                },
-                null,
-            )
+                        override fun onCancelled(gestureDescription: GestureDescription) {
+                            finished.complete(GestureSegmentResult.Cancelled)
+                        }
+                    },
+                    null,
+                )
+            }
         }
     if (!submitted) return GestureSegmentResult.Rejected
     return observeActionOperation("GestureCallbackWait") { finished.await() }

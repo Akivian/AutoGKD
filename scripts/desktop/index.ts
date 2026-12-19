@@ -15,6 +15,7 @@ import { checkDiagnosticPage } from './commands/check-diagnostic-page.ts';
 import { summarizeMatching } from './commands/summarize-matching.ts';
 import { summarizeBinder } from './commands/summarize-binder.ts';
 import { collectExpressionCorpus } from './commands/expression-corpus.ts';
+import { agentCommand } from './commands/agent.ts';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   help: { type: 'boolean', short: 'h' }, output: { type: 'string' },
@@ -34,6 +35,7 @@ const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   operation: { type: 'string' }, session: { type: 'string' },
   after: { type: 'string' }, rule: { type: 'string' }, duration: { type: 'string', default: '20000' },
   input: { type: 'string' }, run: { type: 'string' },
+  task: { type: 'string' }, 'record-observations': { type: 'boolean' },
 } });
 try {
   const command = positionals[0];
@@ -58,6 +60,8 @@ pnpm app-tools device-matching-benchmark --serial SERIAL --input JSON [--install
 pnpm app-tools device-service-stop-check --serial SERIAL [--install] [--output FILE]
 pnpm app-tools device-query-safety --serial SERIAL [--install] [--output FILE]
 pnpm app-tools device-test-apps --serial SERIAL --operation status|cleanup
+pnpm app-tools agent --serial SERIAL --apps PACKAGE[,PACKAGE] --operation observe|act|run [--input FILE | --task TEXT] [--output FILE] [--record-observations]
+pnpm app-tools agent --apps PACKAGE[,PACKAGE] --operation replay --input TRACE.json --task TEXT
 
 Service commands require an isolated Desktop (--test). Services: Status, Button, Activity, Event, Track, Screenshot, Debug, Accessibility, Companion, Automation.
 Events: Authorized, Cancelled, Connected, Failed. Use the attempt returned by services.
@@ -68,6 +72,16 @@ Query checks retain their test app across commands; finish a whole debugging rou
 --attach requires an already running Debug app; it preserves settings, page and shared transport. Session operations require --attach.
 If recovery fails, keep .local/device-recovery and use device-recovery after reconnecting.`);
   } else if (positionals.length !== 1) throw new Error('Expected one command');
+  else if (command === 'agent') {
+    if (!values.apps) throw new Error('Agent requires --apps');
+    const result = await agentCommand({
+      serial: values.serial, apps: values.apps, operation: values.operation, input: values.input,
+      output: values.output, task: values.task, recordObservations: values['record-observations'],
+    });
+    console.log(JSON.stringify(result, null, 2));
+    if (result.status === 'error') process.exitCode = 1;
+    if (result.status === 'interrupted') process.exitCode = 130;
+  }
   else if (command === 'expression-corpus') {
     if (!values.input || !values.output) throw new Error('--input and --output are required');
     console.log(await collectExpressionCorpus(values.input, values.output));
