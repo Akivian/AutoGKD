@@ -44,6 +44,10 @@ val generateDesktopAppMeta =
 kotlin {
     android {
         namespace = "li.gkd.app"
+        withJava()
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+        }
         androidResources.enable = true
         withHostTest {
             isIncludeAndroidResources = true
