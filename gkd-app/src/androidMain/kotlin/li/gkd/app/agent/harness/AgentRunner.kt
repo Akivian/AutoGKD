@@ -32,6 +32,9 @@ interface HarnessSession {
 }
 
 fun interface DecisionModel {
+    /**
+     * Remote implementations must authorize each send, including retries, and honor cancellation.
+     */
     suspend fun request(system: String, user: String): ModelReply
 }
 
@@ -64,9 +67,11 @@ class AgentRunner(private val model: DecisionModel) {
             if (screen.packageName !in task.packages) {
                 return history.finish(End.OUT_OF_SCOPE, screen.packageName, null)
             }
-            if (history.stalled(screen)) return history.finish(End.NO_PROGRESS, null, null)
             val remaining = session.remainingSteps
             require(remaining in 0..task.maxSteps)
+            if (remaining > 0 && history.stalled(screen)) {
+                return history.finish(End.NO_PROGRESS, null, null)
+            }
             val system = PromptBuilder.system(task, remaining)
             var correction: String? = null
             var retriedTransport = false

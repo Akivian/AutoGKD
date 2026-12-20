@@ -179,6 +179,45 @@ class AgentRunnerTest {
     }
 
     @Test
+    fun exhaustedFourthUnchangedActionStillAllowsOnlyATerminalDecision() = runTest {
+        for ((reply, end) in
+            listOf(
+                finish to End.MODEL_FINISHED,
+                fail to End.MODEL_FAILED,
+                click to End.STEP_LIMIT,
+            )) {
+            val session = Session(remainingSteps = 4)
+            val result = AgentRunner { system, _ ->
+                if (session.remainingSteps == 0) {
+                    assertTrue(system.contains("Return finish or fail only"))
+                    ModelReply("test", reply)
+                } else ModelReply("test", click)
+            }
+                .run(task, session)
+            assertEquals(end, result.end)
+            assertEquals(4, session.actions.size)
+            assertEquals(5, result.calls.size)
+        }
+    }
+
+    @Test
+    fun cancellationDuringRetryDelayPreventsAnotherSend() = runTest {
+        val first = CompletableDeferred<Unit>()
+        var calls = 0
+        val job = launch {
+            AgentRunner { _, _ ->
+                    calls++
+                    first.complete(Unit)
+                    ModelReply("test", error = "HTTP 503", retryable = true)
+                }
+                .run(task, Session())
+        }
+        first.await()
+        job.cancelAndJoin()
+        assertEquals(1, calls)
+    }
+
+    @Test
     fun sameTargetOnChangedScreensIsProgressButFourthUnchangedAttemptStops() = runTest {
         val session = Session(listOf("A", "B", "C", "D", "E"))
         var warned = false
