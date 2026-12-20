@@ -47,11 +47,21 @@ class AgentRunController(
                 var result = AgentOutcome(AgentEnd.EXECUTION_ERROR)
                 fun publish(progress: AgentProgress) {
                     synchronized(lock) {
-                        val running = state.value as? AgentRunState.Running ?: return
-                        if (running.snapshot.runId != id) return
-                        snapshot =
-                            snapshot.copy(progress = progress.copy(elapsedMillis = elapsed()))
-                        state.value = AgentRunState.Running(snapshot)
+                        val current = state.value
+                        val owner =
+                            when (current) {
+                                is AgentRunState.Running -> current.snapshot
+                                is AgentRunState.Stopping -> current.snapshot
+                                else -> return
+                            }
+                        if (owner.runId != id) return
+                        snapshot = owner.copy(progress = progress.copy(elapsedMillis = elapsed()))
+                        state.value =
+                            if (current is AgentRunState.Stopping) {
+                                AgentRunState.Stopping(snapshot)
+                            } else {
+                                AgentRunState.Running(snapshot)
+                            }
                     }
                 }
 

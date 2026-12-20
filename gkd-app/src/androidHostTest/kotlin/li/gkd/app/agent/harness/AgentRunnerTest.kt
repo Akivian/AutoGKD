@@ -85,6 +85,41 @@ class AgentRunnerTest {
     }
 
     @Test
+    fun stopDuringDispatchKeepsLateResultWithoutResuming() = runTest {
+        lateinit var runs: AgentRunController
+        lateinit var runId: String
+        var afterReport: AgentRunState? = null
+        val session = Session {
+            // The device accepted the click before stop, then returned its result.
+            runs.stop(runId)
+            AgentActionResult.success()
+        }
+        val runner = AgentRunner { _, _ -> ModelReply("test", click) }
+        runs =
+            AgentRunController(this, { null }) { _, report ->
+                runner
+                    .run(task, session) { progress ->
+                        report(progress)
+                        if (progress.steps == 1) afterReport = runs.state.value
+                    }
+                    .toOutcome()
+            }
+        runId = (runs.start(AgentRequest(task.goal, "test.app")) as AgentStart.Accepted).runId
+        val finished = runs.state.first { it is AgentRunState.Finished } as AgentRunState.Finished
+        assertEquals(AgentEnd.CANCELLED, finished.end)
+        assertEquals(1, finished.snapshot.progress.steps)
+        val stopping = afterReport as AgentRunState.Stopping
+        assertEquals(runId, stopping.snapshot.runId)
+        assertEquals(1, stopping.snapshot.progress.steps)
+        assertEquals(stopping.snapshot.progress.events, finished.snapshot.progress.events)
+        val last = finished.snapshot.progress.events.last()
+        assertEquals("CLICK", last.operation)
+        assertEquals("SUCCESS", last.code)
+        assertEquals(1, session.reads)
+        assertEquals(1, session.actions.size)
+    }
+
+    @Test
     fun stopAtExecutionBoundaryPreventsDispatch() = runTest {
         val session = Session()
         val runner = AgentRunner { _, _ -> ModelReply("test", click) }
