@@ -55,6 +55,7 @@ final class UiTreeCompressor {
     private static final class Row {
         final int index;
         final List<Source> sources = new ArrayList<>();
+        final StringBuilder states = new StringBuilder();
         boolean action, merged;
         String label, rendered;
 
@@ -67,13 +68,18 @@ final class UiTreeCompressor {
     private static List<Row> rows(RawTree tree) {
         String app = tree.entries.get(0).node.app;
         Row[] owners = new Row[tree.entries.size()];
+        boolean[] excluded = new boolean[owners.length];
         Map<Integer, Row> rows = new LinkedHashMap<>();
         for (int i = 0; i < owners.length; i++) {
             RawTree.Entry entry = tree.entries.get(i);
             RawTree.Node n = entry.node;
+            // Do not resume exporting below a foreign or unidentified package boundary.
+            if (!app.equals(n.app) || (entry.parent >= 0 && excluded[entry.parent])) {
+                excluded[i] = true;
+                continue;
+            }
             boolean boundary = n.clickable || n.editable || n.password;
-            // Action requires the refreshed node to belong to the root package.
-            boolean action = n.clickable && n.enabled && n.visible && !n.password && app.equals(n.app)
+            boolean action = n.clickable && n.enabled && n.visible && !n.password
                     && n.right > n.left && n.bottom > n.top;
             Row owner = boundary || entry.parent < 0 ? null : owners[entry.parent];
             if (action) {
@@ -83,12 +89,16 @@ final class UiTreeCompressor {
             owners[i] = owner;
             if (!n.visible || n.password) continue;
             Source source = new Source(i, n);
-            if (source.fromDesc && blank(source.value)) continue;
+            boolean labeled = !source.fromDesc || !blank(source.value);
+            if (!labeled && n.checked == null) continue;
             if (owner == null) {
                 owner = new Row(i, false);
                 rows.put(i, owner);
             }
-            owner.sources.add(source);
+            if (labeled) owner.sources.add(source);
+            if (n.checked != null) {
+                owner.states.append(owner.index == i ? " checked=" : " childChecked=").append(n.checked);
+            }
         }
 
         Map<String, Integer> original = new HashMap<>();
@@ -103,18 +113,18 @@ final class UiTreeCompressor {
             if (!row.action || row.sources.isEmpty()) continue;
             if (original.get(row.label) > 1) {
                 Row parent = rows.get(tree.entries.get(row.index).parent);
-                if (parent != null && !parent.action) {
+                if (parent != null && !parent.action && !parent.sources.isEmpty()) {
                     row.sources.add(0, parent.sources.get(0));
                     row.label = parent.label + " / " + row.label;
-                    parent.merged = true;
+                    parent.merged = parent.states.length() == 0;
                 }
             }
             qualified.merge(row.label, 1, Integer::sum);
         }
         List<Row> result = new ArrayList<>();
         for (Row row : rows.values()) {
-            if (row.merged || row.sources.isEmpty()) continue;
-            if (row.action && qualified.get(row.label) > 1) row.action = false;
+            if (row.merged || (row.sources.isEmpty() && row.states.length() == 0)) continue;
+            if (row.action && (row.sources.isEmpty() || qualified.get(row.label) > 1)) row.action = false;
             result.add(row);
         }
         return result;
@@ -127,7 +137,7 @@ final class UiTreeCompressor {
         int count = 0;
         for (Row row : rows) {
             String prefix = row.action ? "[" + (++count) + "] click " : "text ";
-            row.rendered = "\n" + prefix + quote(row.label);
+            row.rendered = "\n" + prefix + quote(row.label) + row.states;
             length += row.rendered.length();
         }
         boolean truncated = length > maxChars || count > maxTargets;

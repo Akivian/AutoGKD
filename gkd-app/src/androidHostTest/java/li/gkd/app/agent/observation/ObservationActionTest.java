@@ -83,9 +83,92 @@ public class ObservationActionTest {
         Shadows.shadowOf(root).addChild(foreign);
         Shadows.shadowOf(root).addChild(node("网络", true));
         ObservationSession.Result frame = session.observe(7, root, 10, 1, 100);
-        assertEquals("app=demo.settings truncated=false\ntext \"设置\"\ntext \"外部按钮\"\n[1] click \"网络\"",
+        assertEquals("app=demo.settings truncated=false\ntext \"设置\"\n[1] click \"网络\"",
                 frame.modelText);
         assertNull(resolve(AgentAction.click(frame.observationId, "1"), root).failure);
+    }
+
+    @Test public void checkStateChangesModelTextAndInvalidatesOldClick() {
+        AccessibilityNodeInfo toggle = node("蓝牙", true);
+        toggle.setCheckable(true);
+        toggle.setChecked(false);
+        ObservationSession.Result off = session.observe(7, toggle, 10, 1, 100);
+        assertEquals("app=demo.settings truncated=false\n[1] click \"蓝牙\" checked=false", off.modelText);
+        toggle.setChecked(true);
+        assertEquals(AgentActionResult.Code.NODE_NOT_FOUND,
+                resolve(AgentAction.click(off.observationId, "1"), toggle).failure.code);
+        assertEquals(0, refreshes);
+        ObservationSession.Result on = session.observe(7, toggle, 10, 1, 100);
+        assertEquals("app=demo.settings truncated=false\n[1] click \"蓝牙\" checked=true", on.modelText);
+        assertEquals(off.nodeIds, on.nodeIds);
+        ObservationSession.Result cut = session.observe(7, toggle, 10, 1, on.modelText.length() - 1);
+        assertEquals("app=demo.settings truncated=true", cut.modelText);
+        assertTrue(cut.nodeIds.isEmpty());
+    }
+
+    @Test public void checkStateDoesNotCreateOrDisambiguateTargets() {
+        AccessibilityNodeInfo root = node(null, false);
+        for (boolean checked : new boolean[]{false, true}) {
+            AccessibilityNodeInfo item = node("同步", true);
+            item.setCheckable(true);
+            item.setChecked(checked);
+            Shadows.shadowOf(root).addChild(item);
+        }
+        AccessibilityNodeInfo unnamed = node(null, true);
+        unnamed.setCheckable(true);
+        Shadows.shadowOf(root).addChild(unnamed);
+        ObservationSession.Result frame = session.observe(7, root, 10, 3, 200);
+        assertTrue(frame.nodeIds.isEmpty());
+        assertEquals("app=demo.settings truncated=false\ntext \"同步\" checked=false"
+                + "\ntext \"同步\" checked=true\ntext \"\" checked=false", frame.modelText);
+    }
+
+    @Test public void foreignAndUnknownSubtreesNeverSupplyLabelsOrTargets() {
+        for (String pkg : new String[]{"other.package", null}) {
+            AccessibilityNodeInfo root = node("设置", false);
+            AccessibilityNodeInfo row = node(null, true);
+            AccessibilityNodeInfo foreign = node(null, false);
+            foreign.setPackageName(pkg);
+            foreign.setContentDescription("private");
+            foreign.setCheckable(true);
+            Shadows.shadowOf(foreign).addChild(node("embedded", true));
+            Shadows.shadowOf(row).addChild(foreign);
+            Shadows.shadowOf(root).addChild(row);
+            Shadows.shadowOf(root).addChild(node("网络", true));
+            ObservationSession.Result frame = session.observe(7, root, 10, 1, 100);
+            assertEquals("app=demo.settings truncated=false\ntext \"设置\"\n[1] click \"网络\"", frame.modelText);
+            assertEquals("网络", resolve(AgentAction.click(frame.observationId, "1"), root).node.getText().toString());
+        }
+    }
+
+    @Test public void childStateStaysWithTheRowAndPasswordStateIsOmitted() {
+        AccessibilityNodeInfo row = node("网络", true);
+        AccessibilityNodeInfo child = node(null, false);
+        child.setCheckable(true);
+        child.setChecked(true);
+        Shadows.shadowOf(row).addChild(child);
+        AccessibilityNodeInfo secret = node("secret", false);
+        secret.setPassword(true);
+        secret.setCheckable(true);
+        Shadows.shadowOf(row).addChild(secret);
+        ObservationSession.Result frame = session.observe(7, row, 10, 1, 100);
+        assertEquals("app=demo.settings truncated=false\n[1] click \"网络\" childChecked=true", frame.modelText);
+    }
+
+    @Test public void excludedTextStillParticipatesInLocalRecheck() {
+        AccessibilityNodeInfo old = node("网络", true);
+        AccessibilityNodeInfo current = node("网络", true);
+        AccessibilityNodeInfo before = node("before", false);
+        AccessibilityNodeInfo after = node("after", false);
+        before.setPackageName("other.package");
+        after.setPackageName("other.package");
+        Shadows.shadowOf(old).addChild(before);
+        Shadows.shadowOf(current).addChild(after);
+        ObservationSession.Result frame = session.observe(7, old, 10, 1, 100);
+        assertEquals("app=demo.settings truncated=false\n[1] click \"网络\"", frame.modelText);
+        assertEquals(AgentActionResult.Code.NODE_NOT_FOUND,
+                resolve(AgentAction.click(frame.observationId, "1"), current).failure.code);
+        assertEquals(0, refreshes);
     }
 
     @Test public void changedChildIsRejectedBeforeRefresh() {
