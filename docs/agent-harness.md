@@ -1,6 +1,19 @@
 # Android Harness 开发与联调
 
-Harness 在手机进程内执行「观察 → 请求模型 → 校验决策 → 提交一个动作 → 重新观察」。它只需要远端模型服务，无需 PC Runner、ADB 或调试 HTTP 服务。当前交付是可注入依赖的核心库，尚无正式启动入口、真实观察适配或 Runtime 会话实现。首轮以 [Action PR #1](https://github.com/Akivian/AutoGKD/pull/1) 合并后的 `3ec71fd3` 为基线。
+Harness 在手机进程内执行「观察 → 请求模型 → 校验决策 → 提交一个动作 → 重新观察」。当前设备入口仅用于 Debug 下的 Fixture 验收。脚本模型在手机本地读取 Prompt，测试不发送云端请求。正式页面和真实模型设备联调仍待接入。
+
+## 固定模型设备验收
+
+```powershell
+.\gradlew.bat :gkd-android:assembleGkdDebug :gkd-a11y-fixture:assembleDebug
+pnpm app-tools device-agent-loop-check --serial SERIAL
+```
+
+脚本复用设备安装、暂停自动化、Debug 鉴权和设置恢复流程。打开 Fixture 后通过 `POST /debug/android/agent/start` 受理固定目标，按返回的 runId 查询 `GET /debug/android/agent/{id}`，通过 `POST /debug/android/agent/{id}/stop` 请求停止。服务关闭时取消其所启动的任务。接口不接收任意任务、密钥或包名。
+
+脚本模型仅在初始状态出现唯一目标时提交一次点击，后续观察必须包含 `Clicked 1`。设备脚本独立核对执行步数、模型调用次数、前台及 Fixture 计数，证据位于 `.local/tests/agent-loop/`。型号与速度差异可能影响重新观察时机。此测试不能证明真实模型表现。
+
+点击成功后立即观察。API 37 上曾出现 Fixture 已更新计数而无障碍树仍为上一帧的情况。只有压缩文本完全相同时，设备会话才依次等待 50、100、200、400 ms 后重读，变化或失败即停。每次替换前作废旧帧，不重放点击，不增加动作步数。最终仍无变化时将最后一次观察交给决策循环。
 
 ## Observation 对接入口
 
@@ -120,7 +133,7 @@ suspend fun runInSession(
 
 ## 模型与决策协议
 
-`OpenAiCompatibleClient(baseUrl, apiKey, model, jsonOutput, timeoutMillis)` 在基地址后追加 `/chat/completions`，以 Bearer 方式鉴权。首个计划验证的服务是 DeepSeek。默认开启 `response_format.type=json_object`，可关闭。远端要求 HTTPS，明文 HTTP 限本机测试地址 `127.0.0.1`。不跟随重定向，模型请求默认 60 秒超时。密钥由调用方提供，模块不保存密钥。
+`OpenAiCompatibleClient(baseUrl, apiKey, model, consent, jsonOutput, timeoutMillis)` 在基地址后追加 `/chat/completions`，以 Bearer 方式鉴权。首个计划验证的服务是 DeepSeek。默认开启 `response_format.type=json_object`，可关闭。远端要求 HTTPS，明文 HTTP 限本机测试地址 `127.0.0.1`。不跟随重定向，模型请求默认 60 秒超时。密钥由调用方提供，模块不保存密钥。 `consent` 为调用方持有的只读授权流。任务撤销授权后保持 false，重新授权应创建新的会话。每次发送前检查授权，在途请求监听撤销并取消。
 
 每轮只接受一个扁平 JSON 对象。下面每行是独立示例，实际动作由任务允许列表决定。
 
