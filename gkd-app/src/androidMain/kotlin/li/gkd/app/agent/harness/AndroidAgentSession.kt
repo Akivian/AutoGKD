@@ -8,8 +8,22 @@ import li.gkd.app.agent.AgentActionExecutor
 import li.gkd.app.agent.AgentActionResult
 import li.gkd.app.agent.AndroidAgentActionBackend
 import li.gkd.app.agent.observation.AndroidObservation
+import li.gkd.app.agent.observation.ObservationSession
 import li.gkd.app.matching.query.MatchNodeReadUnavailable
+import li.gkd.app.model.ScreenSize
 import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.util.ScreenUtils
+
+/** Only clip the Harness view. The resolver must compare the original, unclipped tree. */
+fun ObservationSession.Result.toHarnessObservation(display: ScreenSize): HarnessObservation? {
+    if (failure != null) return null
+    val x0 = maxOf(0, left)
+    val y0 = maxOf(0, top)
+    val x1 = minOf(display.width, right)
+    val y1 = minOf(display.height, bottom)
+    if (x0 >= x1 || y0 >= y1) return null
+    return HarnessObservation(observationId, packageName, modelText, nodeIds, x0, y0, x1, y1)
+}
 
 /** Serial, fixture-only session. Every observation replaces the previous one. */
 class AndroidAgentSession(private val task: AgentTask) : HarnessSession, AutoCloseable {
@@ -44,26 +58,11 @@ class AndroidAgentSession(private val task: AgentTask) : HarnessSession, AutoClo
         frame.failure?.let {
             return HarnessSession.Observation.Failed(it.name)
         }
-        if (
-            frame.left < 0 ||
-                frame.top < 0 ||
-                frame.right <= frame.left ||
-                frame.bottom <= frame.top
-        ) {
+        val screen = frame.toHarnessObservation(ScreenUtils.getSize())
+        if (screen == null) {
             observation.invalidate(frame.observationId)
             return HarnessSession.Observation.Failed("INVALID_BOUNDS")
         }
-        val screen =
-            HarnessObservation(
-                frame.observationId,
-                frame.packageName,
-                frame.modelText,
-                frame.nodeIds,
-                frame.left,
-                frame.top,
-                frame.right,
-                frame.bottom,
-            )
         current = screen
         return HarnessSession.Observation.Ready(screen)
     }

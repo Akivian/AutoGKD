@@ -17,6 +17,8 @@ pnpm app-tools device-agent-loop-check --serial SERIAL
 
 ## Observation 对接入口
 
+AndroidAgentSession 将原始根矩形与宿主屏幕范围取交集。例如根节点的 left 为 -1 时，Harness 使用 0，Observation 仍保留 -1 用于整树复核。空交集返回 INVALID_BOUNDS 并作废该帧。点击始终使用帧 ID 和节点 ID 解析，屏幕交集不代表已验证的滑动安全区域。
+
 第一阶段先对齐一次观察的数据和节点解析行为。下例使用测试应用的按钮，编号格式仅作示例。Observation 可以保留自己的内部模型，接入时一次性转换为 [HarnessObservation](../gkd-app/src/androidMain/java/li/gkd/app/agent/harness/HarnessObservation.java)。
 
 ```java
