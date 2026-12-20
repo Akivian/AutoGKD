@@ -45,27 +45,30 @@ class AgentRunController(
                 fun elapsed() = (System.nanoTime() - start) / 1_000_000
                 var snapshot = AgentSnapshot(id, request, AgentProgress())
                 var result = AgentOutcome(AgentEnd.EXECUTION_ERROR)
+                fun publish(progress: AgentProgress) {
+                    synchronized(lock) {
+                        val running = state.value as? AgentRunState.Running ?: return
+                        if (running.snapshot.runId != id) return
+                        snapshot =
+                            snapshot.copy(progress = progress.copy(elapsedMillis = elapsed()))
+                        state.value = AgentRunState.Running(snapshot)
+                    }
+                }
+
                 val task =
                     scope.launch(start = CoroutineStart.LAZY) {
                         result =
-                            withTimeoutOrNull(request.timeoutMillis) {
-                                execute(request) { progress ->
-                                    synchronized(lock) {
-                                        val running = state.value as? AgentRunState.Running
-                                        if (running?.snapshot?.runId == id) {
-                                            snapshot =
-                                                snapshot.copy(
-                                                    progress =
-                                                        progress.copy(
-                                                            elapsedMillis = elapsed(),
-                                                            events = progress.events.takeLast(100),
-                                                        ),
-                                                )
-                                            state.value = AgentRunState.Running(snapshot)
-                                        }
-                                    }
-                                }
-                            } ?: AgentOutcome(AgentEnd.TIMEOUT)
+                            try {
+                                withTimeoutOrNull(request.timeoutMillis) {
+                                    execute(request, ::publish)
+                                } ?: AgentOutcome(AgentEnd.TIMEOUT)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                // The application owns this job. Keep task failures local and omit
+                                // sensitive details.
+                                AgentOutcome(AgentEnd.EXECUTION_ERROR)
+                            }
                     }
                 active = task
                 state.value = AgentRunState.Running(snapshot)

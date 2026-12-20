@@ -8,6 +8,22 @@ class AgentRunControllerTest {
     private val request = AgentRequest("click", "li.gkd.a11y.fixture")
 
     @Test
+    fun failedExecutionDoesNotCancelOwnerOrPoisonNextRun() = runBlocking {
+        val runs =
+            AgentRunController(this, { null }) { input, _ ->
+                if (input == request) throw java.io.IOException("sensitive detail")
+                AgentOutcome(AgentEnd.MODEL_FINISHED, "done")
+            }
+        runs.start(request)
+        val failed = runs.state.first { it is AgentRunState.Finished } as AgentRunState.Finished
+        assertEquals(AgentEnd.EXECUTION_ERROR, failed.end)
+        assertNull(failed.answer)
+        assertIs<AgentStart.Accepted>(runs.start(request.copy(goal = "retry")))
+        val success = runs.state.first { it is AgentRunState.Finished } as AgentRunState.Finished
+        assertEquals(AgentEnd.MODEL_FINISHED, success.end)
+    }
+
+    @Test
     fun stopDuringExecutionKeepsSlotUntilCleanupAndIgnoresOldId() = runBlocking {
         val cleaning = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
