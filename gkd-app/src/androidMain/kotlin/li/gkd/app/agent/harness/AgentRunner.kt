@@ -5,6 +5,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import li.gkd.app.agent.AgentAction
 import li.gkd.app.agent.AgentActionResult
+import li.gkd.app.agent.AgentPhase
+import li.gkd.app.agent.AgentProgress
 import li.gkd.app.agent.harness.AgentRunResult.End
 
 /** Runtime supplies a live budget and must authorize every dispatch, including non-node actions. */
@@ -52,11 +54,23 @@ class ModelReply(
  * The caller owns the job and task deadline. No detached work or cancellation-to-error conversion.
  */
 class AgentRunner(private val model: DecisionModel) {
-    suspend fun run(task: AgentTask, session: HarnessSession): AgentRunResult {
+    suspend fun run(
+        task: AgentTask,
+        session: HarnessSession,
+        report: (AgentProgress) -> Unit = {},
+    ): AgentRunResult {
         val history = ExecutionHistory()
+        val progress = RunProgress(report)
         while (true) {
             currentCoroutineContext().ensureActive()
+            progress.emit(AgentPhase.OBSERVING)
+            currentCoroutineContext().ensureActive()
+            val reading = System.nanoTime()
             val observation = session.observe()
+            progress.observed(
+                observation is HarnessSession.Observation.Ready,
+                System.nanoTime() - reading,
+            )
             currentCoroutineContext().ensureActive()
             val screen =
                 when (observation) {
@@ -80,15 +94,18 @@ class AgentRunner(private val model: DecisionModel) {
             var decision: AgentDecision
             while (true) {
                 val user = PromptBuilder.user(task, screen, remaining, history, correction)
+                progress.emit(AgentPhase.THINKING)
                 currentCoroutineContext().ensureActive()
                 val started = System.nanoTime()
                 val reply = model.request(system, user)
                 currentCoroutineContext().ensureActive()
+                val elapsed = (System.nanoTime() - started) / 1_000_000
+                progress.replied(reply, elapsed)
                 history.record(
                     AgentRunResult.Call(
                         reply.model,
                         ++attempt,
-                        (System.nanoTime() - started) / 1_000_000,
+                        elapsed,
                         reply.promptTokens,
                         reply.completionTokens,
                         reply.cachedTokens,
@@ -107,6 +124,7 @@ class AgentRunner(private val model: DecisionModel) {
                     decision = DecisionParser.parse(reply.content, screen, task)
                     break
                 } catch (e: IllegalArgumentException) {
+                    progress.invalid()
                     if (corrections == 2) {
                         return history.finish(End.INVALID_DECISION, e.message, null)
                     }
@@ -121,8 +139,10 @@ class AgentRunner(private val model: DecisionModel) {
                     return history.finish(End.MODEL_FAILED, decision.reason, null)
                 is AgentDecision.Act -> {
                     if (remaining == 0) return history.finish(End.STEP_LIMIT, null, null)
+                    progress.emit(AgentPhase.EXECUTING, decision.action.type.name)
                     currentCoroutineContext().ensureActive()
                     val dispatch = session.dispatch(screen, decision.action)
+                    progress.dispatched(decision.action.type.name, dispatch)
                     currentCoroutineContext().ensureActive()
                     val result =
                         when (dispatch) {
