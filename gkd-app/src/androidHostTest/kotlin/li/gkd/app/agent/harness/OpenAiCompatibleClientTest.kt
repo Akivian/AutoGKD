@@ -11,6 +11,7 @@ import io.ktor.server.routing.routing
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -29,6 +30,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OpenAiCompatibleClientTest {
+    private val consent = MutableStateFlow(true)
+
+    @Test
+    fun revocationCancelsInflightRequestAndBlocksResend() = runBlocking {
+        val received = CompletableDeferred<Unit>()
+        var calls = 0
+        val server =
+            embeddedServer(CIO, host = "127.0.0.1", port = 0) {
+                routing {
+                    post("/chat/completions") {
+                        calls++
+                        received.complete(Unit)
+                        delay(1000)
+                        call.respondText(completion("late"), ContentType.Application.Json)
+                    }
+                }
+            }
+        try {
+            server.start()
+            val port = server.engine.resolvedConnectors().single().port
+            OpenAiCompatibleClient("http://127.0.0.1:$port", "fixture", "mock", consent).use {
+                client ->
+                val first = launch { client.request("system", "goal") }
+                kotlinx.coroutines.withTimeout(5000) { received.await() }
+                consent.value = false
+                first.join()
+                assertTrue(first.isCancelled)
+                val retry = launch { client.request("system", "goal") }
+                retry.join()
+                assertTrue(retry.isCancelled)
+                assertEquals(1, calls)
+            }
+        } finally {
+            server.stop(0, 1000)
+        }
+    }
+
     @Test
     fun delayedFirstByteWithinRequestDeadline() = runBlocking {
         val server =
@@ -44,9 +82,10 @@ class OpenAiCompatibleClientTest {
             server.start()
             val url = "http://127.0.0.1:${server.engine.resolvedConnectors().single().port}"
             val result =
-                OpenAiCompatibleClient(url, "fixture", "mock", timeoutMillis = 20_000).use {
-                    it.request("system", "goal")
-                }
+                OpenAiCompatibleClient(url, "fixture", "mock", consent, timeoutMillis = 20_000)
+                    .use {
+                        it.request("system", "goal")
+                    }
             assertNull(result.error)
             assertEquals("ok", result.content)
         } finally {
@@ -126,9 +165,15 @@ class OpenAiCompatibleClientTest {
                         HarnessSession.Dispatch.Executed(executor.execute(action))
                 }
             val result =
-                OpenAiCompatibleClient("http://127.0.0.1:$port/v1/", "fixture", "requested").use {
-                    withTimeout(10_000) { AgentRunner(it).run(task, session) }
-                }
+                OpenAiCompatibleClient(
+                        "http://127.0.0.1:$port/v1/",
+                        "fixture",
+                        "requested",
+                        consent,
+                    )
+                    .use {
+                        withTimeout(10_000) { AgentRunner(it).run(task, session) }
+                    }
             assertEquals(AgentRunResult.End.MODEL_FINISHED, result.end)
             assertEquals("2", actions.single().nodeId)
             assertEquals(3, requests.size)
@@ -187,7 +232,7 @@ class OpenAiCompatibleClientTest {
             server.start()
             val url = "http://127.0.0.1:${server.engine.resolvedConnectors().single().port}"
             fun client(path: String, timeout: Long = 10000) =
-                OpenAiCompatibleClient("$url/$path", "fixture", "mock", false, timeout)
+                OpenAiCompatibleClient("$url/$path", "fixture", "mock", consent, false, timeout)
             val auth = client("auth").use { it.request("system", "goal") }
             assertEquals("HTTP 401", auth.error)
             assertFalse(auth.retryable)
