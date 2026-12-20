@@ -10,6 +10,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicReference;
 
 import li.gkd.app.agent.AgentAction;
 import li.gkd.app.agent.AgentActionResult;
@@ -50,9 +51,13 @@ public class ObservationBindingTest {
         current.setClickable(true);
 
         // Observation owns the mapping. Only the new generation can resolve n1 now.
+        AtomicReference<String> frame = new AtomicReference<>("obs-2");
         AndroidAgentActions actions = new AndroidAgentActions((observation, node, activeRoot) -> {
             assertSame(root, activeRoot);
-            return "obs-2".equals(observation) && "n1".equals(node) ? current : null;
+            String id = frame.get();
+            if (id == null || !id.equals(observation)) return null;
+            frame.set(null);
+            return "n1".equals(node) ? current : null;
         }, new AgentAppPackages(Collections.emptyMap()));
 
         assertEquals(AgentActionResult.Code.NODE_NOT_FOUND,
@@ -62,8 +67,12 @@ public class ObservationBindingTest {
             copy.setText("Changed after mapping");
             return true;
         }).failure.code);
+        assertEquals(AgentActionResult.Code.NODE_NOT_FOUND,
+                actions.resolveNode(fresh, root, AccessibilityNodeInfo::refresh).failure.code);
+        frame.set("obs-3");
+        AgentAction reconsidered = decide("obs-3", "Click target");
         AndroidAgentActions.NodeResolution result =
-                actions.resolveNode(fresh, root, AccessibilityNodeInfo::refresh);
+                actions.resolveNode(reconsidered, root, AccessibilityNodeInfo::refresh);
         assertNull(result.failure);
         assertEquals("Click target", result.node.getText().toString());
     }
