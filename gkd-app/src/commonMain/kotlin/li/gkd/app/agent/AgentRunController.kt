@@ -1,0 +1,106 @@
+package li.gkd.app.agent
+
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+data class AgentOutcome(val end: AgentEnd, val answer: String? = null)
+
+/** One instance per application. Admission checks read cached state only. */
+class AgentRunController(
+    private val scope: CoroutineScope,
+    private val reject: (AgentRequest) -> AgentStart.Reason?,
+    private val execute: suspend (AgentRequest, (AgentProgress) -> Unit) -> AgentOutcome,
+) : AgentRuns {
+    override val state: StateFlow<AgentRunState>
+        field = MutableStateFlow<AgentRunState>(AgentRunState.Idle)
+
+    private val lock = Any()
+    private var active: Job? = null
+
+    override fun start(request: AgentRequest): AgentStart {
+        val id = UUID.randomUUID().toString()
+        val job =
+            synchronized(lock) {
+                if (active != null) return AgentStart.Busy
+                scope.ensureActive()
+                if (
+                    request.goal.isBlank() ||
+                        request.packageName.isBlank() ||
+                        request.maxSteps < 1 ||
+                        request.timeoutMillis < 1
+                )
+                    return AgentStart.Rejected(AgentStart.Reason.INVALID_REQUEST)
+                reject(request)?.let {
+                    return AgentStart.Rejected(it)
+                }
+
+                val start = System.nanoTime()
+                fun elapsed() = (System.nanoTime() - start) / 1_000_000
+                var snapshot = AgentSnapshot(id, request, AgentProgress())
+                var result = AgentOutcome(AgentEnd.EXECUTION_ERROR)
+                val task =
+                    scope.launch(start = CoroutineStart.LAZY) {
+                        result =
+                            withTimeoutOrNull(request.timeoutMillis) {
+                                execute(request) { progress ->
+                                    synchronized(lock) {
+                                        val running = state.value as? AgentRunState.Running
+                                        if (running?.snapshot?.runId == id) {
+                                            snapshot =
+                                                snapshot.copy(
+                                                    progress =
+                                                        progress.copy(
+                                                            elapsedMillis = elapsed(),
+                                                            events = progress.events.takeLast(100),
+                                                        ),
+                                                )
+                                            state.value = AgentRunState.Running(snapshot)
+                                        }
+                                    }
+                                }
+                            } ?: AgentOutcome(AgentEnd.TIMEOUT)
+                    }
+                active = task
+                state.value = AgentRunState.Running(snapshot)
+                // Also handles cancellation before the first instruction runs.
+                task.invokeOnCompletion { cause ->
+                    synchronized(lock) {
+                        val outcome =
+                            if (
+                                cause is kotlinx.coroutines.CancellationException ||
+                                    state.value is AgentRunState.Stopping
+                            )
+                                AgentOutcome(AgentEnd.CANCELLED)
+                            else result
+                        active = null
+                        val last =
+                            snapshot.copy(
+                                progress = snapshot.progress.copy(elapsedMillis = elapsed()),
+                            )
+                        state.value = AgentRunState.Finished(last, outcome.end, outcome.answer)
+                    }
+                }
+                task
+            }
+        job.start()
+        return AgentStart.Accepted(id)
+    }
+
+    override fun stop(runId: String) {
+        val job =
+            synchronized(lock) {
+                val running = state.value as? AgentRunState.Running ?: return
+                if (running.snapshot.runId != runId) return
+                state.value = AgentRunState.Stopping(running.snapshot)
+                active
+            }
+        job?.cancel()
+    }
+}
