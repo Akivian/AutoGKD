@@ -52,6 +52,11 @@ enum class AgentEnd {
 data class AgentProgress(
     val phase: AgentPhase = AgentPhase.PREPARING,
     val steps: Int = 0,
+    val modelCalls: Int = 0,
+    val invalidDecisions: Int = 0,
+    val failedActions: Int = 0,
+    val observationMillis: Long = 0,
+    val modelMillis: Long = 0,
     val elapsedMillis: Long = 0,
     val model: String? = null,
     val promptTokens: Long? = null,

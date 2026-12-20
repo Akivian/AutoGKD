@@ -5,12 +5,20 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import li.gkd.app.agent.AgentAction
 import li.gkd.app.agent.AgentActionExecutor
 import li.gkd.app.agent.AgentActionResult
 import li.gkd.app.agent.AgentActionResult.Code
+import li.gkd.app.agent.AgentEnd
+import li.gkd.app.agent.AgentPhase
+import li.gkd.app.agent.AgentProgress
+import li.gkd.app.agent.AgentRequest
+import li.gkd.app.agent.AgentRunController
+import li.gkd.app.agent.AgentRunState
+import li.gkd.app.agent.AgentStart
 import li.gkd.app.agent.harness.AgentRunResult.End
 import li.gkd.app.agent.harness.HarnessSession.Dispatch
 import li.gkd.app.agent.harness.HarnessSession.Observation
@@ -23,6 +31,66 @@ class AgentRunnerTest {
     private val click = """{"action":"click","nodeId":"1"}"""
     private val finish = """{"action":"finish","answer":"16","evidence":"Android 16"}"""
     private val fail = """{"action":"fail","reason":"Unavailable"}"""
+
+    @Test
+    fun controllerPublishesSanitizedRetriesAndFinalUsage() = runTest {
+        val replies = listOf("private invalid response", click, finish).iterator()
+        val runner = AgentRunner { _, _ ->
+            val text = replies.next()
+            ModelReply("test", text, 4, if (text == click) null else 2, 0)
+        }
+        val session = Session(listOf("private screen", "next"))
+        val runs =
+            AgentRunController(this, { null }) { _, report ->
+                runner.run(task, session, report).toOutcome()
+            }
+        assertTrue(runs.start(AgentRequest(task.goal, "test.app")) is AgentStart.Accepted)
+        val result = runs.state.first { it is AgentRunState.Finished } as AgentRunState.Finished
+        assertEquals(AgentEnd.MODEL_FINISHED, result.end)
+        assertEquals("16", result.answer)
+        val progress = result.snapshot.progress
+        assertEquals(3, progress.modelCalls)
+        assertEquals(1, progress.invalidDecisions)
+        assertEquals(1, progress.steps)
+        assertEquals(12L, progress.promptTokens)
+        assertNull(progress.completionTokens)
+        assertEquals(0L, progress.cachedTokens)
+        assertFalse(progress.toString().contains("private"))
+        assertTrue(progress.events.any { it.operation == "CLICK" && it.code == "SUCCESS" })
+    }
+
+    @Test
+    fun stopAtExecutionBoundaryPreventsDispatch() = runTest {
+        val session = Session()
+        val runner = AgentRunner { _, _ -> ModelReply("test", click) }
+        lateinit var runs: AgentRunController
+        runs =
+            AgentRunController(this, { null }) { _, report ->
+                runner
+                    .run(task, session) {
+                        report(it)
+                        if (it.phase == AgentPhase.EXECUTING) {
+                            runs.stop((runs.state.value as AgentRunState.Running).snapshot.runId)
+                        }
+                    }
+                    .toOutcome()
+            }
+        runs.start(AgentRequest(task.goal, "test.app"))
+        val result = runs.state.first { it is AgentRunState.Finished } as AgentRunState.Finished
+        assertEquals(AgentEnd.CANCELLED, result.end)
+        assertTrue(session.actions.isEmpty())
+    }
+
+    @Test
+    fun deniedActionDoesNotCountAsExecutedOrPublishReason() = runTest {
+        val runner = AgentRunner { _, _ -> ModelReply("test", click) }
+        var progress = AgentProgress()
+        val result = runner.run(task, Session().apply { denied = true }) { progress = it }
+        assertEquals(AgentEnd.DISPATCH_DENIED, result.toOutcome().end)
+        assertNull(result.toOutcome().answer)
+        assertEquals(0, progress.steps)
+        assertEquals("DENIED", progress.events.last().code)
+    }
 
     private class Session(
         private val screens: List<String> = listOf("[1] Settings"),
