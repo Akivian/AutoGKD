@@ -13,6 +13,7 @@ import org.json.JSONObject
 
 /** Created only in debuggable builds, once per DebugService lifetime. */
 class AndroidServerDiagnostics : AutoCloseable {
+    private val fixtureAgent = FixtureAgent()
     private val sessionLock = Any()
     @Volatile private var stopping = false
     private var ownedSession: String? = null
@@ -28,6 +29,7 @@ class AndroidServerDiagnostics : AutoCloseable {
             get("/health") { call.respond(mapOf("status" to "ready")) }
             appDebugRoutes()
             androidDebugRoutes()
+            fixtureAgent.register(this)
             matchDebugRoutes(
                 onSessionStarted = ::onSessionStarted,
                 startCapture = { request ->
@@ -73,6 +75,7 @@ class AndroidServerDiagnostics : AutoCloseable {
                 ownedSession.also { ownedSession = null }
             }
         try {
+            fixtureAgent.close()
             session?.let { MatchingRuntime.coordinator.stopDiagnostics(it) }
         } finally {
             unpublish()
