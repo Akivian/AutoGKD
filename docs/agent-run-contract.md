@@ -18,7 +18,7 @@
 | --- | --- |
 | Idle | 允许提交 |
 | Running | 展示 PREPARING、OBSERVING、THINKING 或 EXECUTING，允许停止 |
-| Stopping | 等待清理，禁止再次提交 |
+| Stopping | 等待清理，禁止再次提交。已派发动作返回的结果仍更新统计和记录，任务保持停止中 |
 | Finished | 展示 end 和可选回答，允许重新提交 |
 
 快速任务可能跳过中间画面。elapsedMillis 在进度更新和结束时采样。Token 为 null 表示未知。events 最多保留最近 100 条，仅展示已脱敏操作及结果码。MODEL_FINISHED 显示“模型报告完成”，独立验证由测试端负责。
