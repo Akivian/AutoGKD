@@ -16,7 +16,7 @@ type FixtureState = {
 };
 type SmokeResult = { success: boolean; code: string; message: string; elapsedMillis: number };
 
-export async function checkAgentActions(serial: string, output: string) {
+export async function checkAgentActions(serial: string, output: string, mode: 'actions' | 'loop' = 'actions') {
   const folder = resolve(output);
   await mkdir(folder, { recursive: true });
   const adb = withInstallConfirmation(createAdb(serial));
@@ -63,7 +63,36 @@ export async function checkAgentActions(serial: string, output: string) {
         await until(foreground, line => line.includes(fixture), 'Fixture foreground');
         await until(fixtureState, state => !!state && state.scenario === 'agent-actions' &&
           state.now > (previous?.now ?? 0), 'Fresh fixture activity ready');
+        // The activity writes state.json before Android finishes its entrance animation.
+        if (mode === 'loop') await execute('wait');
         await capture('01-open');
+        if (mode === 'loop') {
+          const before = await fixtureState();
+          assert.equal(before?.agentClicks, 0);
+          const { runId } = await request<{ runId: string }>('debug/android/agent/start', {});
+          const path = `debug/android/agent/${runId}`;
+          try {
+            const result = await until(
+              () => request<{ stage: string; calls: string; steps: string }>(path),
+              r => !['PREPARING', 'OBSERVING', 'THINKING', 'EXECUTING', 'STOPPING'].includes(r.stage),
+              'Fixture agent terminal state',
+            );
+            report.steps.push(result);
+            await capture('02-loop');
+            assert.equal(result.stage, 'MODEL_FINISHED');
+            assert.equal(result.steps, '1');
+            assert.equal(result.calls, '2');
+            const after = await fixtureState();
+            assert.equal(after?.agentClicks, 1);
+            assert.equal(after.agentLongPresses, 0);
+            assert.equal(after.agentInput, '');
+            assert.equal(after.agentScrollY, 0);
+            assert.ok((await foreground()).includes(fixture));
+          } finally {
+            await request(`${path}/stop`, {});
+          }
+          return;
+        }
         const waited = await execute('wait');
         assert.ok(waited.elapsedMillis >= 550, '600 ms wait did not complete');
         await execute('click');
