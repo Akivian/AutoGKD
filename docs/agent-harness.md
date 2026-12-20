@@ -2,7 +2,11 @@
 
 Harness 在手机进程内执行「观察 → 请求模型 → 校验决策 → 提交一个动作 → 重新观察」。当前设备入口仅用于 Debug 下的 Fixture 验收。脚本模型在手机本地读取 Prompt，测试不发送云端请求。正式页面和真实模型设备联调仍待接入。
 
-## 固定模型设备验收
+## L3 固定模型设备验收
+
+[FixtureAgent](../gkd-app/src/androidMain/kotlin/li/gkd/app/development/FixtureAgent.kt) 只允许在 `li.gkd.a11y.fixture` 中点击一次 `Click target`，任务限时 15 秒。模型首次从当前树中选出唯一目标，执行后动作预算归零，仍可根据新观察报告完成或失败。后文的七种动作属于通用协议，L3 只开放 `CLICK`。
+
+在已配置 SDK 的环境中启动专用模拟器，用 `adb devices` 查找序列号并替换下面的 `SERIAL`。
 
 ```powershell
 .\gradlew.bat :gkd-android:assembleGkdDebug :gkd-a11y-fixture:assembleDebug
@@ -17,9 +21,9 @@ pnpm app-tools device-agent-loop-check --serial SERIAL
 
 ## Observation 对接入口
 
-AndroidAgentSession 将原始根矩形与宿主屏幕范围取交集。例如根节点的 left 为 -1 时，Harness 使用 0，Observation 仍保留 -1 用于整树复核。空交集返回 INVALID_BOUNDS 并作废该帧。点击始终使用帧 ID 和节点 ID 解析，屏幕交集不代表已验证的滑动安全区域。
+[AndroidAgentSession](../gkd-app/src/androidMain/kotlin/li/gkd/app/agent/harness/AndroidAgentSession.kt) 将原始根矩形与宿主屏幕范围取交集。例如根节点的 left 为 -1 时，Harness 使用 0，Observation 仍保留 -1 用于整树复核。空交集返回 INVALID_BOUNDS 并作废该帧。点击始终使用帧 ID 和节点 ID 解析，屏幕交集不代表已验证的滑动安全区域。
 
-第一阶段先对齐一次观察的数据和节点解析行为。下例使用测试应用的按钮，编号格式仅作示例。Observation 可以保留自己的内部模型，接入时一次性转换为 [HarnessObservation](../gkd-app/src/androidMain/java/li/gkd/app/agent/harness/HarnessObservation.java)。
+下例使用测试应用的按钮，编号格式仅作示例。Observation 可以保留自己的内部模型，接入时一次性转换为 [HarnessObservation](../gkd-app/src/androidMain/java/li/gkd/app/agent/harness/HarnessObservation.java)。
 
 ```java
 HarnessObservation screen = new HarnessObservation(
@@ -36,9 +40,9 @@ HarnessObservation screen = new HarnessObservation(
 | `tree`、`nodeIds` | 来自同一次读取。保留有助于判断任务完成的普通文本。集合只放模型可引用的字符串编号，不含截断丢弃的节点 |
 | `left, top, right, bottom` | 可滑动区域的屏幕绝对像素，左上包含、右下不包含。Harness 把手指方向换算为坐标 |
 
-Observation 还需和 Action 对齐 [AgentNodeResolver](../gkd-app/src/androidMain/java/li/gkd/app/agent/AgentNodeResolver.java)。例如新页面复用 `n1` 时，旧的 `obs-7` 不能解析到新控件。可直接对照 [跨模块测试](../gkd-app/src/androidHostTest/java/li/gkd/app/agent/harness/ObservationBindingTest.java)。首次对接请提供一份压缩样例，并确认编号失效时机、读取失败语义和区域来源。
+Observation 与 Action 通过 [AgentNodeResolver](../gkd-app/src/androidMain/java/li/gkd/app/agent/AgentNodeResolver.java) 解析目标。例如新页面复用 `n1` 时，旧的 `obs-7` 不能解析到新控件。可直接对照 [跨模块测试](../gkd-app/src/androidHostTest/java/li/gkd/app/agent/harness/ObservationBindingTest.java)。
 
-第四位成员负责 **Agent Evaluation & Benchmark**，通过测试环境后态独立验收任务结果。下文 Runtime 指任务运行控制职责，后续由 Harness 侧协调接入。当前 `HarnessSession` 是调用方需要提供的能力约定，生产会话尚未实现。
+下文 Runtime 指 Harness 的任务运行控制职责，见[运行控制契约](agent-run-contract.md)。当前 Android 会话仅供 Fixture 验收。
 
 ## 调用关系
 
@@ -120,7 +124,7 @@ suspend fun runInSession(
 2. Harness 调用 `AgentAction.click("obs-7", "n1")`，把原屏幕和动作一起交给 `session.dispatch`。同理，模型给出的手指方向在这里换算成像素坐标。[Action 文档](agent-actions.md)中的大写类型、观察 ID 和像素参数描述了执行层所需信息，不能直接当成 Harness 的模型输入格式。
 3. 通过会话检查后，Action 调用 `resolve("obs-7", "n1", activeRoot)`。若此时仅有 `obs-8` 有效，解析为空对应 `NODE_NOT_FOUND`。刷新副本后内容变化对应 `STALE_NODE`。两者均需重新观察和决策，不能把旧动作换绑到 `obs-8`。
 
-### 第一次联合验收
+### 联合验收场景（L3 设备脚本覆盖正常完成）
 
 复用 [FixtureActivity](../gkd-a11y-fixture/src/main/kotlin/li/gkd/a11y/fixture/FixtureActivity.kt) 的 `agent-actions` 场景。先用固定决策和真实观察、执行链，再换成模型。每项从新场景独立开始。按仓库设备验证约束隔离自动化状态，结束后恢复并核对。
 
@@ -131,7 +135,7 @@ suspend fun runInSession(
 | 迟到动作 | 等待决策期间触发停止，再返回点击 | 无输入，计数保持 0。Runtime 收到取消，不能发布普通失败 |
 | 非节点动作 | 推理期间切到另一前台，再返回 `back` | 受控入口拦截，当前页面没有被返回。另测派发后、实际输入前切换 |
 
-[已有动作检查脚本](../scripts/desktop/commands/check-agent-actions.ts)展示如何读取测试应用的 `files/state.json`。它走固定 Debug 路由和测试 Resolver，单独跑通该脚本不能证明 Harness、生产观察或 Runtime 已联调。
+[已有动作检查脚本](../scripts/desktop/commands/check-agent-actions.ts)展示如何读取测试应用的 `files/state.json`。其中 `device-agent-loop-check` 使用真实节点解析和 Harness 循环。单项 Action 检查使用测试 Resolver，不能代替闭环验收。
 
 ## 模型与决策协议
 
@@ -166,9 +170,9 @@ suspend fun runInSession(
 - `steps` 记录动作、目标摘要、结果码和耗时。`calls` 记录每次模型请求的模型名、同轮尝试序号、耗时、错误及输入、输出和缓存 Token。缺失统计保留为 `null`。不自动落盘，不保存完整请求、界面树和输入正文到步骤记录。最终回答、证据或错误详情可能包含用户数据。
 - 后续可在同任务、初态、动作范围和预算下，比较低成本与高能力模型的独立验收成功率及每个成功任务的成本。当前离线测试不能证明低成本模型已接近高能力模型。
 
-## 首轮验证
+## 主机测试
 
-Android 编译通过，37 项主机测试全部通过，其中 Harness 21 项，已有 Action 测试 16 项。可在仓库根目录复查。
+在仓库根目录执行以下命令，不需要设备或模型密钥。
 
 ```powershell
 .\gradlew.bat :gkd-app:testAndroidHostTest --tests "li.gkd.app.agent.*"
@@ -176,4 +180,4 @@ Android 编译通过，37 项主机测试全部通过，其中 Harness 21 项，
 
 [循环和 HTTP 测试](../gkd-app/src/androidHostTest/kotlin/li/gkd/app/agent/harness) 使用预定义界面、真实动作执行器配合测试后端，以及只监听回环地址的临时 HTTP 服务。覆盖空白纠错、上下文窗口、七种动作、执行反馈、预算边界、重复字段、取消、无进展终止、鉴权错误和用量统计。延迟响应测试约需 11 秒，验证模型思考时间可以超过底层原有的 10 秒读取上限。
 
-[编号绑定测试](../gkd-app/src/androidHostTest/java/li/gkd/app/agent/harness/ObservationBindingTest.java) 在 Robolectric API 26 和 33 上把模型 JSON 解析得到的动作交给真实的 `AndroidAgentActions.resolveNode`。编号映射由测试提供，验证旧观察失效、刷新后文本变化和当前目标通过校验。未向真实模型发送请求，未进行真机或模拟器的全链路验收。
+[编号绑定测试](../gkd-app/src/androidHostTest/java/li/gkd/app/agent/harness/ObservationBindingTest.java) 在 Robolectric API 26 和 33 上把模型 JSON 解析得到的动作交给真实的 `AndroidAgentActions.resolveNode`。编号映射由测试提供，验证旧观察失效、刷新后文本变化和当前目标通过校验。这些主机测试不调用真实模型，也不替代上面的模拟器验收。

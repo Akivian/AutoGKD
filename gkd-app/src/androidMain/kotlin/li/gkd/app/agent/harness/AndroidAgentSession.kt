@@ -82,27 +82,17 @@ class AndroidAgentSession(private val task: AgentTask) : HarnessSession, AutoClo
         )
             return HarnessSession.Dispatch.Denied("SESSION_UNAVAILABLE")
         val allowed =
-            when (action.type) {
-                AgentAction.Type.CLICK ->
-                    action.observationId == screen.id &&
-                        action.nodeId in screen.nodeIds &&
-                        screen.tree.lineSequence().any {
-                            it.equals(
-                                "[${action.nodeId}] click \"Click target\"",
-                                ignoreCase = true,
-                            )
-                        }
-                AgentAction.Type.WAIT -> true
-                else -> false
-            }
+            action.type == AgentAction.Type.CLICK &&
+                action.observationId == screen.id &&
+                action.nodeId in screen.nodeIds &&
+                screen.tree.lineSequence().any {
+                    it.equals("[${action.nodeId}] click \"Click target\"", ignoreCase = true)
+                }
         if (!allowed) return HarnessSession.Dispatch.Denied("UNSUPPORTED_TARGET")
         remainingSteps--
         return try {
             val result = executor.execute(action)
-            if (
-                action.type == AgentAction.Type.CLICK &&
-                    result.code == AgentActionResult.Code.SUCCESS
-            ) {
+            if (result.code == AgentActionResult.Code.SUCCESS) {
                 beforeClick = screen.tree
             }
             HarnessSession.Dispatch.Executed(result)

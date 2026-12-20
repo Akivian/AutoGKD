@@ -60,7 +60,7 @@ private val fixtureRuns by lazy {
             AgentTask(
                 request.goal,
                 setOf(FIXTURE),
-                setOf(AgentAction.Type.CLICK, AgentAction.Type.WAIT),
+                setOf(AgentAction.Type.CLICK),
                 request.maxSteps,
                 request.timeoutMillis,
                 10,

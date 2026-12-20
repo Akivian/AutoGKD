@@ -35,6 +35,8 @@ class AgentRunnerTest {
 
     @Test
     fun scriptedFixtureNeedsNewEvidenceAndNeverRepeatsClick() = runTest {
+        val fixtureTask =
+            AgentTask("Click once", task.packages, setOf(AgentAction.Type.CLICK), 1, 15000, 10)
         val ready =
             "app=test.app truncated=false\ntext \"Agent fixture ready\"\n[1] click \"Click target\""
         for ((after, end) in
@@ -43,16 +45,20 @@ class AgentRunnerTest {
                 ready to End.MODEL_FAILED,
                 "text \"Clicked 2\"" to End.MODEL_FAILED,
             )) {
-            val session = Session(listOf(ready, after), remainingSteps = 1)
-            val result = AgentRunner(FixtureDecisionModel()).run(task, session)
+            val session = Session(listOf(ready, after), remainingSteps = fixtureTask.maxSteps)
+            val result = AgentRunner(FixtureDecisionModel()).run(fixtureTask, session)
             assertEquals(end, result.end)
             assertEquals(2, session.reads)
             assertEquals("1", session.actions.single().nodeId)
         }
-        val alreadyClicked = Session(listOf(ready.replace("Agent fixture ready", "Clicked 1")))
+        val alreadyClicked =
+            Session(
+                listOf(ready.replace("Agent fixture ready", "Clicked 1")),
+                remainingSteps = fixtureTask.maxSteps,
+            )
         assertEquals(
             End.MODEL_FAILED,
-            AgentRunner(FixtureDecisionModel()).run(task, alreadyClicked).end,
+            AgentRunner(FixtureDecisionModel()).run(fixtureTask, alreadyClicked).end,
         )
         assertTrue(alreadyClicked.actions.isEmpty())
     }
