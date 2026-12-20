@@ -36,7 +36,7 @@ export async function checkAgentActions(serial: string, output: string, mode: 'a
     await withAutomationPaused(adb, folder, async () => {
       await installGkdDebug(adb);
       await ensureDeviceTestApp(adb, fixture, resolve(repositoryRoot, 'gkd-a11y-fixture/build/outputs/apk/debug/gkd-a11y-fixture-debug.apk'));
-      await adb('shell', 'am', 'start', '-n', `${pkg}/li.gkd.app.MainActivity`);
+      await adb('shell', 'am', 'start', '-W', '-n', `${pkg}/li.gkd.app.MainActivity`);
       await pause(1000);
       await withExistingDebugConnection(adb, AbortSignal.timeout(180_000), async ({ port, token }) => {
         await enableDebugAccessibility(adb, await readPreferredDebugAccessibility(port, token));
@@ -59,12 +59,17 @@ export async function checkAgentActions(serial: string, output: string, mode: 'a
           await writeFile(resolve(folder, `${step}.png`), await adb('exec-out', 'screencap', '-p'));
         };
         const previous = await fixtureState();
-        await execute('open');
+        // Loop tests start from a prepared fixture, independently of the Action smoke route.
+        if (mode === 'loop') {
+          await adb('shell', 'am', 'start', '-W', '-n', `${fixture}/.FixtureActivity`, '--es', 'scenario', 'agent-actions');
+        } else {
+          await execute('open');
+        }
         await until(foreground, line => line.includes(fixture), 'Fixture foreground');
         await until(fixtureState, state => !!state && state.scenario === 'agent-actions' &&
           state.now > (previous?.now ?? 0), 'Fresh fixture activity ready');
         // The activity writes state.json before Android finishes its entrance animation.
-        if (mode === 'loop') await execute('wait');
+        if (mode === 'loop') await pause(600);
         await capture('01-open');
         if (mode === 'loop') {
           const before = await fixtureState();
