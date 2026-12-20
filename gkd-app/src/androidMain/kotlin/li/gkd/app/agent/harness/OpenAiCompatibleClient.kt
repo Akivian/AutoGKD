@@ -39,6 +39,7 @@ class OpenAiCompatibleClient(
     private val consent: StateFlow<Boolean>,
     private val jsonOutput: Boolean = true,
     private val timeoutMillis: Long = 60_000,
+    private val flashFixture: Boolean = false,
 ) : DecisionModel, Closeable {
     private val endpoint = Url(baseUrl.trimEnd('/') + "/chat/completions")
 
@@ -87,6 +88,10 @@ class OpenAiCompatibleClient(
     private suspend fun send(system: String, user: String): ModelReply {
         val body = buildJsonObject {
             put("model", model)
+            if (flashFixture) {
+                put("max_tokens", 1024)
+                putJsonObject("thinking") { put("type", "disabled") }
+            }
             if (jsonOutput) putJsonObject("response_format") { put("type", "json_object") }
             putJsonArray("messages") {
                 addJsonObject {

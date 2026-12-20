@@ -34,6 +34,7 @@ class FixtureActivity : Activity() {
     private var eventSource: View? = null
     private var scenario: String? = "initial"
     private var agentClicks = 0
+    private var clickTrace = ""
     private var agentLongPresses = 0
     private var agentInput = ""
     private var agentScrollY = 0
@@ -81,7 +82,7 @@ class FixtureActivity : Activity() {
             intent.getStringExtra("scenario")
                 ?: if (intent.action == Intent.ACTION_MAIN) "agent-actions" else null
         if (scenario == "agent-actions") {
-            showAgentActions()
+            showAgentActions(intent.getStringExtra("probe"))
             return
         }
         children = intent.getIntExtra("children", 4).coerceIn(0, 513)
@@ -160,7 +161,8 @@ class FixtureActivity : Activity() {
         return true
     }
 
-    private fun showAgentActions() {
+    private fun showAgentActions(probe: String?) {
+        clickTrace = if (probe == "DONE") "Blue" else ""
         agentClicks = 0
         agentLongPresses = 0
         agentInput = ""
@@ -172,6 +174,27 @@ class FixtureActivity : Activity() {
             }
         val status = TextView(this).apply { text = "Agent fixture ready" }
         layout.addView(status)
+        if (probe in listOf("CHOICE", "ORDER", "DONE", "MISSING")) {
+            fun update() {
+                status.text = "Record: " + clickTrace.ifEmpty { "empty" }
+                save()
+            }
+            for (label in listOf("Red", "Blue")) {
+                layout.addView(
+                    Button(this).apply {
+                        text = label
+                        setOnClickListener {
+                            agentClicks++
+                            clickTrace = "$clickTrace $label".trim()
+                            update()
+                        }
+                    },
+                )
+            }
+            setContentView(layout)
+            update()
+            return
+        }
         layout.addView(
             Button(this).apply {
                 text = "Click target"
@@ -260,6 +283,7 @@ class FixtureActivity : Activity() {
                 .apply {
                     if (scenario == "agent-actions") {
                         put("agentClicks", agentClicks)
+                        put("clickTrace", clickTrace)
                         put("agentLongPresses", agentLongPresses)
                         put("agentInput", agentInput)
                         put("agentScrollY", agentScrollY)

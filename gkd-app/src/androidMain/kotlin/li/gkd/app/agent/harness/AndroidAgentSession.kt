@@ -26,7 +26,8 @@ fun ObservationSession.Result.toHarnessObservation(display: ScreenSize): Harness
 }
 
 /** Serial, fixture-only session. Every observation replaces the previous one. */
-class AndroidAgentSession(private val task: AgentTask) : HarnessSession, AutoCloseable {
+class AndroidAgentSession(private val task: AgentTask, private val clickLabels: Set<String>) :
+    HarnessSession, AutoCloseable {
     private val observation = AndroidObservation()
     private val executor = AgentActionExecutor(AndroidAgentActionBackend(observation))
     private var current: HarnessObservation? = null
@@ -85,8 +86,10 @@ class AndroidAgentSession(private val task: AgentTask) : HarnessSession, AutoClo
             action.type == AgentAction.Type.CLICK &&
                 action.observationId == screen.id &&
                 action.nodeId in screen.nodeIds &&
-                screen.tree.lineSequence().any {
-                    it.equals("[${action.nodeId}] click \"Click target\"", ignoreCase = true)
+                screen.tree.lineSequence().any { line ->
+                    clickLabels.any { label ->
+                        line.equals("[${action.nodeId}] click \"$label\"", ignoreCase = true)
+                    }
                 }
         if (!allowed) return HarnessSession.Dispatch.Denied("UNSUPPORTED_TARGET")
         remainingSteps--

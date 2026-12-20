@@ -93,6 +93,36 @@ class OpenAiCompatibleClientTest {
         }
     }
 
+    @Test
+    fun flashBudgetAndThinkingSettingsAreOptIn() = runBlocking {
+        val requests = mutableListOf<String>()
+        val server =
+            embeddedServer(CIO, host = "127.0.0.1", port = 0) {
+                routing {
+                    post("/chat/completions") {
+                        requests.add(call.receiveText())
+                        call.respondText(completion("ok"), ContentType.Application.Json)
+                    }
+                }
+            }
+        try {
+            server.start()
+            val url = "http://127.0.0.1:${server.engine.resolvedConnectors().single().port}"
+            for (flash in listOf(false, true)) {
+                OpenAiCompatibleClient(url, "fixture", "mock", consent, flashFixture = flash).use {
+                    assertNull(it.request("system", "task").error)
+                }
+            }
+            val normal = Json.parseToJsonElement(requests.first()).jsonObject
+            assertFalse("thinking" in normal || "max_tokens" in normal)
+            val flash = Json.parseToJsonElement(requests.last()).jsonObject
+            assertEquals("disabled", flash["thinking"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+            assertEquals("1024", flash["max_tokens"].toString())
+        } finally {
+            server.stop(0, 1000)
+        }
+    }
+
     private fun completion(content: String) = buildJsonObject {
         put("model", "served-model")
         putJsonArray("choices") {

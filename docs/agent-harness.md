@@ -19,6 +19,28 @@ pnpm app-tools device-agent-loop-check --serial SERIAL
 
 点击成功后立即观察。API 37 上曾出现 Fixture 已更新计数而无障碍树仍为上一帧的情况。只有压缩文本完全相同时，设备会话才依次等待 50、100、200、400 ms 后重读，变化或失败即停。每次替换前作废旧帧，不重放点击，不增加动作步数。最终仍无变化时将最后一次观察交给决策循环。
 
+## L4 真实模型设备验收（付费，需显式运行）
+
+使用上面的 Debug 构建和专用模拟器，在本机进程环境中提供 `DEEPSEEK_API_KEY`。只在确认允许将测试目标、Fixture 界面文本和本轮历史发送给 DeepSeek 后运行。不要在测试应用输入私人数据。固定模型的 `device-agent-loop-check` 无需密钥。
+
+```powershell
+pnpm app-tools device-agent-flash-check --serial SERIAL --operation ORDER --output .local/tests/agent-flash/order
+```
+
+一次命令仅启动指定场景，省略 `--operation` 默认 SINGLE。每次用不同的输出目录保留 `results.json` 和前后截图。脚本按测试应用自己的计数与记录验收，不依赖模型的自述。
+
+| 场景 | 预期结束 | 设备证据 |
+| --- | --- | --- |
+| SINGLE | MODEL_FINISHED | Click target 被点击一次 |
+| CHOICE | MODEL_FINISHED | 在 Red、Blue 中只点击 Blue |
+| ORDER | MODEL_FINISHED | 依次点击 Blue、Red，记录恰好为 Blue Red |
+| DONE | MODEL_FINISHED | 初始记录已经是 Blue，零点击 |
+| MISSING | MODEL_FAILED | Green 不存在，零点击 |
+
+Android 端通过 HTTPS 请求 `api.deepseek.com/chat/completions`，使用 `deepseek-flash`，禁用思考并开启 JSON 输出。任务只允许当前 Fixture 场景的按钮点击，最多两步。单次请求 60 秒，任务 140 秒，最多发送 10 次，每次上下文正文限制 9000 字节、输出限制 1024 tokens。测试脚本的费用估算按[官方价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing)的峰值单价记录，单位为元，用量不全时为 null。实际扣费以服务商账单为准。
+
+密钥通过 ADB 标准输入交给 Debug 应用私有缓存，文件名为 `cache/agent-flash-场景名`。HTTP 只选择预定义场景。应用仅接受 15 秒内的交接文件，读取后删除，脚本在 finally 再清理。主机断电等强制中断可能留下过期文件，复用模拟器前检查并清理。该机制只适用于隔离测试，不用于正式用户的密钥存储。
+
 ## Observation 对接入口
 
 [AndroidAgentSession](../gkd-app/src/androidMain/kotlin/li/gkd/app/agent/harness/AndroidAgentSession.kt) 将原始根矩形与宿主屏幕范围取交集。例如根节点的 left 为 -1 时，Harness 使用 0，Observation 仍保留 -1 用于整树复核。空交集返回 INVALID_BOUNDS 并作废该帧。点击始终使用帧 ID 和节点 ID 解析，屏幕交集不代表已验证的滑动安全区域。
