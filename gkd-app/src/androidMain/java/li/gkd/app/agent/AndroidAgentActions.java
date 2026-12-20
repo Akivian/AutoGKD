@@ -7,6 +7,7 @@ import android.graphics.Rect;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.function.Predicate;
 
 import li.gkd.app.agent.AgentActionResult.Code;
 
@@ -35,14 +36,15 @@ public final class AndroidAgentActions {
     }
 
     @SuppressWarnings("deprecation")
-    public NodeResolution resolveNode(AgentAction action, AccessibilityNodeInfo root) {
-        AccessibilityNodeInfo mapped = nodes.resolve(action.observationId, action.nodeId);
+    public NodeResolution resolveNode(AgentAction action, AccessibilityNodeInfo root,
+                                      Predicate<AccessibilityNodeInfo> refresh) {
+        AccessibilityNodeInfo mapped = nodes.resolve(action.observationId, action.nodeId, root);
         if (mapped == null) {
             return NodeResolution.failed(Code.NODE_NOT_FOUND, "Node ID or observation is unavailable");
         }
         // Refresh a copy. The observation module still owns its mapping.
         AccessibilityNodeInfo node = AccessibilityNodeInfo.obtain(mapped);
-        if (!node.refresh()) {
+        if (!refresh.test(node)) {
             return NodeResolution.failed(Code.STALE_NODE, "Node could not be refreshed");
         }
         if (node.getWindowId() != root.getWindowId()
@@ -63,6 +65,12 @@ public final class AndroidAgentActions {
         }
         if (action.type == AgentAction.Type.INPUT && !node.isEditable()) {
             return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Node is not editable");
+        }
+        if (action.type == AgentAction.Type.CLICK && !node.isClickable()) {
+            return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Node is not clickable");
+        }
+        if (action.type == AgentAction.Type.LONG_PRESS && !node.isLongClickable()) {
+            return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Node is not long-clickable");
         }
         return new NodeResolution(node, null);
     }

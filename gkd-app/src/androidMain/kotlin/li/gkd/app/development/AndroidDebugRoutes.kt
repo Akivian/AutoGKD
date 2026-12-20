@@ -14,6 +14,7 @@ import li.gkd.app.service.A11yService
 
 /** Cached engine observations, not a new Binder query or a claim of an atomic OS snapshot. */
 fun Route.androidDebugRoutes() {
+    agentActionSmokeRoute()
     post("/debug/android/benchmark") {
         try {
             call.respond(benchmarkAndroidMatching(call.receive()))

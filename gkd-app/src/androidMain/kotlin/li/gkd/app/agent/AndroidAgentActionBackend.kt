@@ -2,6 +2,8 @@ package li.gkd.app.agent
 
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import li.gkd.app.agent.AgentActionResult.Code
 import li.gkd.app.app
@@ -11,6 +13,7 @@ import li.gkd.app.matching.MatchWork
 import li.gkd.app.matching.MatchingRuntime
 import li.gkd.app.matching.action.ActionPerformer
 import li.gkd.app.matching.action.performActionBack
+import li.gkd.app.matching.query.MatchNodeReadUnavailable
 import li.gkd.app.model.ActionResult
 import li.gkd.app.model.GkdAction
 import li.gkd.app.subscription.RawSubscription
@@ -43,6 +46,9 @@ class AndroidAgentActionBackend(
                     }
                 }
             }
+        } catch (error: MatchNodeReadUnavailable) {
+            currentCoroutineContext().ensureActive()
+            failure(Code.NODE_READ_UNAVAILABLE, error.reason.wireValue)
         } catch (error: IllegalStateException) {
             when (error.message) {
                 "Matching engine is busy" -> failure(Code.BUSY, "GKD input lane is occupied")
@@ -77,13 +83,19 @@ class AndroidAgentActionBackend(
         val root = readRoot(service)
             ?: return failure(Code.SCREEN_UNAVAILABLE, "Active window root unavailable")
         val reader = MatchingRuntime.nodeReader
-        val resolution = reader.query { android.resolveNode(action, root) }
+        val resolution = reader.query {
+            android.resolveNode(action, root) { copy ->
+                reader.read(name = "AgentRefresh", runId = id, rule = "agent") {
+                    copy.refresh()
+                }
+            }
+        }
         resolution.failure?.let { return it }
         val node = checkNotNull(resolution.node)
         return when (action.type) {
             AgentAction.Type.INPUT -> setText(node, action.text)
-            AgentAction.Type.LONG_PRESS -> runPerformer(node, ActionPerformer.LongClick)
-            AgentAction.Type.CLICK -> runPerformer(node, ActionPerformer.Click)
+            AgentAction.Type.LONG_PRESS -> runPerformer(node, ActionPerformer.LongClickNode)
+            AgentAction.Type.CLICK -> runPerformer(node, ActionPerformer.ClickNode)
             else -> failure(Code.INVALID_ARGUMENT, "Action does not target a node")
         }
     }

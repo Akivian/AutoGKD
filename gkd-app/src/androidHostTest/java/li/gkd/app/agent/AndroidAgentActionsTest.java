@@ -25,6 +25,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 @SuppressWarnings("deprecation")
@@ -42,14 +43,21 @@ public class AndroidAgentActionsTest {
         node.setVisibleToUser(true);
         node.setEnabled(true);
         node.setEditable(true);
+        node.setClickable(true);
+        node.setLongClickable(true);
         return node;
     }
 
     private static AndroidAgentActions actions(AccessibilityNodeInfo mapped) {
         return new AndroidAgentActions(
-                (observationId, nodeId) ->
+                (observationId, nodeId, root) ->
                         "obs-1".equals(observationId) && "n1".equals(nodeId) ? mapped : null,
                 new AgentAppPackages(Collections.singletonMap("fixture", PACKAGE)));
+    }
+
+    private static AndroidAgentActions.NodeResolution resolve(
+            AndroidAgentActions actions, AgentAction action, AccessibilityNodeInfo root) {
+        return actions.resolveNode(action, root, AccessibilityNodeInfo::refresh);
     }
 
     @Test
@@ -59,20 +67,36 @@ public class AndroidAgentActionsTest {
         AndroidAgentActions actions = actions(original);
 
         AndroidAgentActions.NodeResolution accepted =
-                actions.resolveNode(AgentAction.click("obs-1", "n1"), root);
+                resolve(actions, AgentAction.click("obs-1", "n1"), root);
         assertNull(accepted.failure);
         assertNotNull(accepted.node);
         assertNotSame(original, accepted.node);
         assertEquals("initial", accepted.node.getText().toString());
 
         assertEquals(AgentActionResult.Code.NODE_NOT_FOUND,
-                actions.resolveNode(AgentAction.click("old-obs", "n1"), root).failure.code);
+                resolve(actions, AgentAction.click("old-obs", "n1"), root).failure.code);
         assertEquals(AgentActionResult.Code.NODE_NOT_FOUND,
-                actions.resolveNode(AgentAction.click("obs-1", "n99"), root).failure.code);
+                resolve(actions, AgentAction.click("obs-1", "n99"), root).failure.code);
 
         Shadows.shadowOf(original).setRefreshReturnValue(false);
         assertEquals(AgentActionResult.Code.STALE_NODE,
-                actions.resolveNode(AgentAction.click("obs-1", "n1"), root).failure.code);
+                resolve(actions, AgentAction.click("obs-1", "n1"), root).failure.code);
+    }
+
+    @Test
+    public void resolverReceivesActiveRootAndRefreshUsesSeparateCopy() {
+        AccessibilityNodeInfo root = node(PACKAGE);
+        AccessibilityNodeInfo original = node(PACKAGE);
+        AndroidAgentActions actions = new AndroidAgentActions((observationId, nodeId, currentRoot) -> {
+            assertSame(root, currentRoot);
+            return original;
+        }, new AgentAppPackages(Collections.emptyMap()));
+        AndroidAgentActions.NodeResolution result = actions.resolveNode(
+                AgentAction.click("obs-1", "n1"), root, copy -> {
+                    assertNotSame(original, copy);
+                    return false;
+                });
+        assertEquals(AgentActionResult.Code.STALE_NODE, result.failure.code);
     }
 
     @Test
@@ -83,22 +107,28 @@ public class AndroidAgentActionsTest {
         AgentAction click = AgentAction.click("obs-1", "n1");
 
         assertEquals(AgentActionResult.Code.STALE_NODE,
-                actions.resolveNode(click, node("org.example.other")).failure.code);
+                resolve(actions, click, node("org.example.other")).failure.code);
         original.setEnabled(false);
         assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
-                actions.resolveNode(click, root).failure.code);
+                resolve(actions, click, root).failure.code);
         original.setEnabled(true);
         original.setVisibleToUser(false);
         assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
-                actions.resolveNode(click, root).failure.code);
+                resolve(actions, click, root).failure.code);
         original.setVisibleToUser(true);
         original.setBoundsInScreen(new Rect());
         assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
-                actions.resolveNode(click, root).failure.code);
+                resolve(actions, click, root).failure.code);
         original.setBoundsInScreen(new Rect(0, 0, 100, 100));
         original.setEditable(false);
         assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
-                actions.resolveNode(AgentAction.input("obs-1", "n1", "text"), root).failure.code);
+                resolve(actions, AgentAction.input("obs-1", "n1", "text"), root).failure.code);
+        original.setClickable(false);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions, click, root).failure.code);
+        original.setLongClickable(false);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions, AgentAction.longPress("obs-1", "n1"), root).failure.code);
     }
 
     @Test

@@ -12,6 +12,7 @@ import { deviceTestApps } from './commands/device-test-apps.ts';
 import { deviceInstall } from './commands/device-install.ts';
 import { checkDiagnosticPerformance } from './commands/check-diagnostic-performance.ts';
 import { checkDiagnosticPage } from './commands/check-diagnostic-page.ts';
+import { checkAgentActions } from './commands/check-agent-actions.ts';
 import { summarizeMatching } from './commands/summarize-matching.ts';
 import { summarizeBinder } from './commands/summarize-binder.ts';
 import { collectExpressionCorpus } from './commands/expression-corpus.ts';
@@ -44,6 +45,7 @@ pnpm app-tools check-subscription-http [--port 8888 | --connection FILE]
 pnpm app-tools check-matching-debug [--port 8888 | --connection FILE]
 pnpm app-tools device-diagnostic-performance --serial SERIAL --apps APP_ID [--output .local/tests/diagnostic-performance]
 pnpm app-tools device-diagnostic-page-check --serial SERIAL [--apps APP_ID] [--output .local/tests/diagnostic-page]
+pnpm app-tools device-agent-action-check --serial SERIAL [--output .local/tests/agent-actions]
 pnpm app-tools service-start|service-stop --service Activity [--port 8888 | --connection FILE]
 pnpm app-tools service-event --service Activity --event Connected --attempt 1 [--reason TEXT] [--port 8888 | --connection FILE]
 pnpm app-tools matching-debug --operation readiness|start|capture|status|events|watch|stop|export|policy|engine|benchmark|run|run-status|cancel [--session ID] [--run ID] [--input JSON] [--duration 20000] [--detailed --rule ID] [--record-queries --rule ID] [--record-system] [--after SEQUENCE] [--output FILE]
@@ -92,6 +94,10 @@ If recovery fails, keep .local/device-recovery and use device-recovery after rec
   else if (command === 'device-diagnostic-page-check') {
     if (!values.serial) throw new Error('--serial is required');
     console.log(await checkDiagnosticPage(values.serial, values.output ?? '.local/tests/diagnostic-page', values.apps));
+  }
+  else if (command === 'device-agent-action-check') {
+    if (!values.serial) throw new Error('--serial is required');
+    console.log(await checkAgentActions(values.serial, values.output ?? '.local/tests/agent-actions'));
   }
   else if (command === 'device-install') {
     console.log(JSON.stringify(await deviceInstall(values.serial, values.release), null, 2));

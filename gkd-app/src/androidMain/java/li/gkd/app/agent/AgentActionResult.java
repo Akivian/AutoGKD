@@ -8,6 +8,7 @@ public final class AgentActionResult {
         SERVICE_UNAVAILABLE,
         BUSY,
         NODE_NOT_FOUND,
+        NODE_READ_UNAVAILABLE,
         STALE_NODE,
         NODE_NOT_ACTIONABLE,
         SCREEN_UNAVAILABLE,

@@ -12,6 +12,13 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.text.TextWatcher
+import android.text.Editable
 import java.io.File
 import org.json.JSONObject
 
@@ -26,6 +33,10 @@ class FixtureActivity : Activity() {
     private var blockedUntil = 0L
     private var eventSource: View? = null
     private var scenario: String? = "initial"
+    private var agentClicks = 0
+    private var agentLongPresses = 0
+    private var agentInput = ""
+    private var agentScrollY = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,7 +77,11 @@ class FixtureActivity : Activity() {
                 return
             }
         }
-        scenario = intent.getStringExtra("scenario")
+        scenario = intent.getStringExtra("scenario") ?: if (intent.action == Intent.ACTION_MAIN) "agent-actions" else null
+        if (scenario == "agent-actions") {
+            showAgentActions()
+            return
+        }
         children = intent.getIntExtra("children", 4).coerceIn(0, 513)
         groups = intent.getIntExtra("groups", 1).coerceIn(1, 33)
         val forbidden = intent.getBooleanExtra("forbidden", false)
@@ -134,12 +149,72 @@ class FixtureActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (scenario == "agent-actions") return super.dispatchTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> downs++
             MotionEvent.ACTION_UP -> ups++
         }
         save()
         return true
+    }
+
+    private fun showAgentActions() {
+        agentClicks = 0
+        agentLongPresses = 0
+        agentInput = ""
+        agentScrollY = 0
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val status = TextView(this).apply { text = "Agent fixture ready" }
+        layout.addView(status)
+        layout.addView(Button(this).apply {
+            text = "Click target"
+            contentDescription = "agent-click"
+            setOnClickListener {
+                agentClicks++
+                status.text = "Clicked $agentClicks"
+                save()
+            }
+        })
+        layout.addView(Button(this).apply {
+            text = "Long press target"
+            contentDescription = "agent-long"
+            setOnLongClickListener {
+                agentLongPresses++
+                status.text = "Long pressed $agentLongPresses"
+                save()
+                true
+            }
+        })
+        layout.addView(EditText(this).apply {
+            contentDescription = "agent-input"
+            hint = "Agent text"
+            setSingleLine(true)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    agentInput = s.toString()
+                    save()
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        })
+        val scroll = ScrollView(this)
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        repeat(40) { index ->
+            rows.addView(TextView(this).apply {
+                text = "Row ${index + 1}"
+                setPadding(16, 30, 16, 30)
+                textSize = 20f
+            })
+        }
+        scroll.addView(rows)
+        scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+            agentScrollY = y
+            save()
+        }
+        layout.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(layout)
+        save()
     }
 
     private fun save() {
@@ -154,6 +229,14 @@ class FixtureActivity : Activity() {
                 .put("eventsSent", sent)
                 .put("blockedUntil", blockedUntil)
                 .put("now", SystemClock.uptimeMillis())
+                .apply {
+                    if (scenario == "agent-actions") {
+                        put("agentClicks", agentClicks)
+                        put("agentLongPresses", agentLongPresses)
+                        put("agentInput", agentInput)
+                        put("agentScrollY", agentScrollY)
+                    }
+                }
         val pending = File(filesDir, "state.pending")
         pending.writeText(json.toString())
         check(pending.renameTo(File(filesDir, "state.json"))) { "Cannot publish fixture state" }

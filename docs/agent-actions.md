@@ -6,8 +6,8 @@
 
 | 动作 | 工厂方法 | 实现方式 |
 | --- | --- | --- |
-| 点击 | `AgentAction.click(observationId, nodeId)` | GKD `ActionPerformer.Click`，优先节点点击，必要时沿用 GKD 的中心点点击 |
-| 长按 | `AgentAction.longPress(observationId, nodeId)` | GKD `ActionPerformer.LongClick` |
+| 点击 | `AgentAction.click(observationId, nodeId)` | GKD `ActionPerformer.ClickNode`，调用节点点击 |
+| 长按 | `AgentAction.longPress(observationId, nodeId)` | GKD `ActionPerformer.LongClickNode` |
 | 输入 | `AgentAction.input(observationId, nodeId, text)` | Java 调用 `AccessibilityNodeInfo.ACTION_SET_TEXT`，空字符串可清空可编辑节点 |
 | 返回 | `AgentAction.back()` | GKD `performActionBack()`，沿用特权按键及无障碍返回能力 |
 | 滑动 | `AgentAction.swipe(startX, startY, endX, endY, durationMillis)` | GKD `ActionPerformer.Swipe`，使用绝对屏幕像素坐标 |
@@ -61,21 +61,22 @@ flowchart TD
 
 ### UI 树压缩模块提供的输入
 
-每次观察需提供唯一的 `observationId`，以及本次观察中短编号（例如 `n1`）到原始 `AccessibilityNodeInfo` 的映射。节点映射只在同一次观察有效。
+每次观察需提供唯一的 `observationId`，以及本次观察中短编号（例如 `n1`）到原始目标的映射。节点映射只在同一次观察有效。
 
-以下代码展示需要由实际观察模块提供的接入方式，`latestObservation` 是观察模块持有的最新不可变映射，并非本模块提供的全局变量。
+以下代码展示观察模块的接入方式，`observation.resolveCurrent` 代表观察模块根据同一根节点重新定位目标的实现。
 
 ```kotlin
-val resolver = AgentNodeResolver { observationId, nodeId ->
-    latestObservation
-        ?.takeIf { it.id == observationId }
-        ?.nodesById
-        ?.get(nodeId)
+val resolver = AgentNodeResolver { observationId, nodeId, root ->
+    observation.resolveCurrent(observationId, nodeId, root)
 }
 val executor = AgentActionExecutor(AndroidAgentActionBackend(resolver))
 ```
 
-执行节点动作前会刷新原始节点的副本，并核对当前活动窗口、包名、节点标识与文本、可见性、可用性、面积以及输入框可编辑性。旧观察/节点失效时返回明确失败原因，核心调度应重新观察。
+执行链在 GKD 串行通道中读取当前活动窗口根节点，再把同一个 `root` 传给 `AgentNodeResolver.resolve(observationId, nodeId, root)`。Observation 负责检查观察编号、从当前树重新定位目标、核对路径或其他语义标识，目标无法确认时返回 null。Resolver 处于 `reader.query` 上下文，涉及 Binder 的树遍历应按单次读取使用共享 `reader.read`。
+
+动作执行模块负责刷新已定位节点的副本。刷新通过 GKD 的 `reader.read`，使用已有读取超时和并发资源管理，并对活动窗口、包名、节点属性、可见性、可用性、面积和相应动作能力做最后校验。刷新成功仅表示该节点仍可读取；整页语义一致性和目标重定位属于 Observation。读取超时或资源不足返回 `NODE_READ_UNAVAILABLE` 及 GKD 的具体原因。
+
+点击和长按使用节点级动作。节点不可点击时返回 `NODE_NOT_ACTIONABLE`，系统拒绝动作时返回 `ACTION_REJECTED`。后续坐标点击如有需要，应由核心调度重新观察后显式选择。
 
 ### 核心调度调用方式
 
@@ -124,8 +125,9 @@ Java 动作模型也可直接调用，例如 `AgentAction.input("obs-1", "n3", "
 | SERVICE_UNAVAILABLE | 无障碍/自动化会话不可用 |
 | BUSY | GKD 输入通道已被占用 |
 | NODE_NOT_FOUND | 节点编号或观察编号不在当前映射中 |
+| NODE_READ_UNAVAILABLE | GKD 节点读取超时、容量不足或 reader 已关闭 |
 | STALE_NODE | 节点刷新失败、窗口变化或节点内容变化 |
-| NODE_NOT_ACTIONABLE | 节点隐藏、禁用、无面积或不可输入 |
+| NODE_NOT_ACTIONABLE | 节点隐藏、禁用、无面积或缺少相应点击、长按、输入能力 |
 | SCREEN_UNAVAILABLE | 活动窗口根节点不可用 |
 | OUT_OF_BOUNDS | 滑动/坐标超出范围 |
 | PACKAGE_NOT_FOUND | 未知应用别名、不可见应用或没有启动 Activity |
@@ -154,11 +156,11 @@ Java 动作模型也可直接调用，例如 `AgentAction.input("obs-1", "n3", "
 | --- | --- |
 | Java 源文件 | 5 个生产 Java 文件通过 `javac --release 11`，使用 Android SDK 37 |
 | 动作执行契约与模拟后端 | Gradle Android Host Test，6 项测试全部通过 |
-| Java Android 适配逻辑 | Robolectric API 26 / 33，8 项测试全部通过；累计 14 项，0 失败、0 错误、0 跳过 |
+| Java Android 适配逻辑 | Robolectric API 26 / 33，10 项测试全部通过；累计 16 项，0 失败、0 错误 |
 | Android 协程适配层 | 通过实际仓库的 `:gkd-app:compileAndroidMain` 和 `:gkd-app:compileAndroidMainJavaWithJavac` |
 | AIDL | 英文路径下重新生成 Debug、Release 的 8 个 Java 文件，严格 UTF-8 解码全部通过 |
 | 完整 Android 项目编译 | `:gkd-android:assembleGkdDebug` 返回 `BUILD SUCCESSFUL` 并产出可安装 APK |
-| 真机操作 | 测试时 ADB 未连接设备，Android Emulator 因宿主机硬件加速不可用而启动失败；设备验证留待首次联调 |
+| 设备操作 | Android Emulator API 37（x86_64），7 项真实原子动作和 2 项失败路径全部通过，详见下方记录 |
 
 本机有 Android SDK 时，从项目根目录运行相应 Android Host Test 任务。例如：
 
@@ -185,7 +187,33 @@ $vm = "-Dorg.gradle.jvmargs=-Xmx4g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encodi
 
 SDK 需要 Android API 37 和 Build-Tools 37.0.0。项目本身的 AIDL 协议及生成逻辑无需改动。本次验证使用该方式重新生成并编译了项目。
 
-真机联调用一个无个人数据依赖的设置页场景：
+### Android 设备执行记录
+
+2026-12-20，独立 Android Emulator（API 37、x86_64、1080 × 2400），GKD Debug 与 `li.gkd.a11y.fixture` 均使用项目现有 Debug 签名。测试关闭自动匹配并使用实际无障碍服务，调用链为认证 Debug 测试路由 → `AgentActionExecutor` → `AndroidAgentActionBackend` → GKD `MatchCoordinator` / `ActionPerformer` / Android API。固定 resolver 从执行时传入的根节点读取 fixture 的真实控件，无需 Observation 或 Harness。
+
+| 动作 | 调用示例 | 结果 / 耗时 | 实际验证 |
+| --- | --- | --- | --- |
+| 启动 | `openApp("li.gkd.a11y.fixture")` | SUCCESS / 43 ms | 测试 Activity 进入前台并生成新状态 |
+| 等待 | `waitFor(600)` | SUCCESS / 602 ms | 实际等待达到 600 ms |
+| 点击 | `click("agent-smoke", "n-click")` | SUCCESS / 40 ms | 控件点击回调计数 1 |
+| 长按 | `longPress("agent-smoke", "n-long")` | SUCCESS / 520 ms | 控件长按回调计数 1 |
+| 输入 | `input("agent-smoke", "n-input", "Agent 蓝牙")` | SUCCESS / 58 ms | 实际 EditText 显示中英文内容，TextWatcher 同步确认 |
+| 旧观察 | `click("old-observation", "n-click")` | NODE_NOT_FOUND / 5 ms | 点击计数保持 1 |
+| 不可点击 | `click("agent-smoke", "n-root")` | NODE_NOT_ACTIONABLE / 8 ms | 点击计数保持 1 |
+| 滑动 | `swipe(540, 1920, 540, 960, 450)` | SUCCESS / 524 ms | ScrollView 的 scrollY 从 0 增加至 1257 px |
+| 返回 | `back()` | SUCCESS / 13 ms | Activity 退出前台，ADB 核对前台应用变化 |
+
+设备脚本位于 `scripts/desktop/commands/check-agent-actions.ts`，固定测试接口仅在 Debug 认证诊断服务中装配。脚本验证真实 fixture 状态、返回码、耗时和 ADB 前台 Activity，生成 `results.json` 及六张实际屏幕截图，并在结束时恢复自动化、匹配和无障碍设置。
+
+```powershell
+.\gradlew.bat :gkd-android:assembleGkdDebug :gkd-a11y-fixture:assembleDebug
+pnpm app-tools device-install --serial emulator-5560
+pnpm app-tools device-agent-action-check --serial emulator-5560 --output .local/tests/agent-actions
+```
+
+如为新的模拟器，首次打开 GKD 后按需允许通知以启动 Debug 服务。测试 fixture 会保留在本轮测试应用记录中，整轮结束可使用现有 `device-test-apps --operation cleanup` 工具清理。
+
+完整观察与调度联调可继续使用一个无个人数据依赖的设置页场景：
 
 1. 初始化无障碍服务并启用 Agent 运行模式。
 2. 执行 `openApp("设置")`，短暂等待，再观察页面。
