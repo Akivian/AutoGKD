@@ -156,6 +156,41 @@ public class AndroidAgentActionsTest {
     }
 
     @Test
+    public void inputRefusesDisabledPasswordAndStaleFields() {
+        AccessibilityNodeInfo target = node(PACKAGE);
+        AndroidAgentActions actions = actions(target);
+        AgentAction input = AgentAction.input("obs-1", "n1", "synthetic");
+        target.setEnabled(false);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions, input, target).failure.code);
+        target.setEnabled(true);
+        target.setPassword(true);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions, input, target).failure.code);
+        target.setPassword(false);
+        assertEquals(AgentActionResult.Code.STALE_NODE,
+                actions.resolveNode(input, target, copy -> false).failure.code);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                actions.resolveNode(input, target, copy -> {
+                    copy.setPassword(true);
+                    return true;
+                }).failure.code);
+    }
+
+    @Test
+    public void absoluteSwipeMustStayWithinTheSelectedBounds() {
+        AccessibilityNodeInfo root = node(PACKAGE);
+        AgentAction up = AgentAction.swipe(80, 90, 80, 20, 450);
+        assertTrue(AndroidAgentActions.swipeInsideWindow(up, root));
+        root.setBoundsInScreen(new Rect(50, 20, 100, 90));
+        assertFalse(AndroidAgentActions.swipeInsideWindow(up, root));
+        root.setBoundsInScreen(new Rect(50, 21, 100, 100));
+        assertFalse(AndroidAgentActions.swipeInsideWindow(up, root));
+        root.setBoundsInScreen(new Rect());
+        assertFalse(AndroidAgentActions.swipeInsideWindow(up, root));
+    }
+
+    @Test
     public void inputUsesSetTextActionIncludingUnicodeAndEmptyText() {
         AccessibilityNodeInfo target = node(PACKAGE);
         ShadowAccessibilityNodeInfo shadow = Shadows.shadowOf(target);

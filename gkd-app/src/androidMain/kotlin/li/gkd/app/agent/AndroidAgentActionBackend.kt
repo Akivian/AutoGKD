@@ -69,6 +69,10 @@ class AndroidAgentActionBackend(
         }
         val root = readRoot(service)
             ?: return failure(Code.SCREEN_UNAVAILABLE, "Active window root unavailable")
+        AndroidAgentActions.checkForeground(expectedForeground, root)?.let { return it }
+        if (!AndroidAgentActions.swipeInsideWindow(action, root)) {
+            return failure(Code.OUT_OF_BOUNDS, "Swipe exceeds active window bounds")
+        }
         val swipe = RawSubscription.SwipeArg(
             absolutePosition(action.startX, action.startY),
             absolutePosition(action.endX, action.endY),

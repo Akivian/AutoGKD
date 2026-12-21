@@ -63,8 +63,9 @@ public final class AndroidAgentActions {
             return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE,
                     "Node is hidden, disabled or has empty bounds");
         }
-        if (action.type == AgentAction.Type.INPUT && !node.isEditable()) {
-            return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Node is not editable");
+        if (action.type == AgentAction.Type.INPUT
+                && (!node.isEditable() || node.isPassword() || mapped.isPassword())) {
+            return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Not a plain editable field");
         }
         if (action.type == AgentAction.Type.CLICK) {
             if (!node.isClickable() || node.isCheckable() || mapped.isCheckable()
@@ -125,6 +126,13 @@ public final class AndroidAgentActions {
         } catch (ActivityNotFoundException error) {
             return AgentActionResult.failure(Code.PACKAGE_NOT_FOUND, "Launch activity is unavailable");
         }
+    }
+
+    static boolean swipeInsideWindow(AgentAction action, AccessibilityNodeInfo root) {
+        Rect bounds = new Rect();
+        root.getBoundsInScreen(bounds);
+        return bounds.contains(action.startX, action.startY)
+                && bounds.contains(action.endX, action.endY);
     }
 
     public static boolean swipeInsideScreen(AgentAction action, int width, int height) {
