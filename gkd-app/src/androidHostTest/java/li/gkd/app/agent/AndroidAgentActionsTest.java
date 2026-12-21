@@ -156,13 +156,29 @@ public class AndroidAgentActionsTest {
     }
 
     @Test
+    public void capabilityIsRecheckedPerActionAfterRefresh() {
+        AccessibilityNodeInfo target = node(PACKAGE);
+        AndroidAgentActions actions = actions(target);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                actions.resolveNode(AgentAction.longPress("obs-1", "n1"), target, copy -> {
+                    copy.setLongClickable(false);
+                    return true;
+                }).failure.code);
+
+        target.setClickable(false);
+        assertNull(resolve(actions, AgentAction.input("obs-1", "n1", "synthetic"), target).failure);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions, AgentAction.click("obs-1", "n1"), target).failure.code);
+    }
+
+    @Test
     public void globalActionsRequireTheExpectedActivePackage() {
         assertNull(AndroidAgentActions.checkForeground(PACKAGE, node(PACKAGE)));
         assertEquals(AgentActionResult.Code.SCREEN_UNAVAILABLE,
                 AndroidAgentActions.checkForeground(PACKAGE, null).code);
         assertEquals(AgentActionResult.Code.ACTION_REJECTED,
                 AndroidAgentActions.checkForeground(null, node(PACKAGE)).code);
-        assertEquals(AgentActionResult.Code.ACTION_REJECTED,
+        assertEquals(AgentActionResult.Code.FOREGROUND_CHANGED,
                 AndroidAgentActions.checkForeground(PACKAGE, node(PACKAGE + ".other")).code);
     }
 

@@ -98,6 +98,25 @@ public class ObservationActionTest {
         assertEquals(1, refreshes);
     }
 
+    @Test public void oneFrameAuthorizesOnlyOneNodeAction() {
+        ObservationSession.Result frame = session.observe(7, screen("网络"), 10, 2, 100);
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("1", "2")), frame.nodeIds);
+        AccessibilityNodeInfo current = screen("网络");
+        assertNull(resolve(AgentAction.click(frame.observationId, "1"), current).failure);
+        assertEquals(AgentActionResult.Code.NODE_NOT_FOUND,
+                resolve(AgentAction.longPress(frame.observationId, "2"), current).failure.code);
+        assertEquals(1, refreshes);
+    }
+
+    @Test public void nodeActionIsNotDispatchedAfterForegroundSwitch() {
+        ObservationSession.Result frame = session.observe(7, node("网络", true), 10, 1, 100);
+        AccessibilityNodeInfo other = node("网络", true);
+        other.setPackageName("other.app");
+        assertEquals(AgentActionResult.Code.NODE_NOT_FOUND,
+                resolve(AgentAction.click(frame.observationId, "1"), other).failure.code);
+        assertEquals(0, refreshes);
+    }
+
     @Test public void checkStateChangesModelTextAndInvalidatesOldClick() {
         AccessibilityNodeInfo toggle = node("蓝牙", true);
         toggle.setCheckable(true);
