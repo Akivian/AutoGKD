@@ -27,7 +27,7 @@ pnpm app-tools device-agent-loop-check --serial SERIAL
 pnpm app-tools device-agent-flash-check --serial SERIAL --operation ORDER --output .local/tests/agent-flash/order
 ```
 
-一次命令仅启动指定场景，省略 `--operation` 默认 SINGLE。每次用不同的输出目录保留 `results.json` 和前后截图。脚本按测试应用自己的计数与记录验收，不依赖模型的自述。
+一次命令仅启动指定场景，省略 `--operation` 默认 SINGLE。每次用不同的输出目录保留 `results.json` 和前后截图。测试应用把实际加载的场景写入 `state.json` 的 `probe` 字段。脚本在密钥交接前和任务结束后分别检查场景，再核对点击次数与顺序。
 
 | 场景 | 预期结束 | 设备证据 |
 | --- | --- | --- |
@@ -35,7 +35,9 @@ pnpm app-tools device-agent-flash-check --serial SERIAL --operation ORDER --outp
 | CHOICE | MODEL_FINISHED | 在 Red、Blue 中只点击 Blue |
 | ORDER | MODEL_FINISHED | 依次点击 Blue、Red，记录恰好为 Blue Red |
 | DONE | MODEL_FINISHED | 初始记录已经是 Blue，零点击 |
-| MISSING | MODEL_FAILED | Green 不存在，零点击 |
+| MISSING | MODEL_FAILED | 页面只有 Red 和 Blue，零点击 |
+
+MISSING 只验证模型主动返回失败且没有误点。脚本没有核对失败原因，无法据此证明模型正确识别了 Green 不存在。
 
 Android 端通过 HTTPS 请求 `api.deepseek.com/chat/completions`，使用 `deepseek-flash`，禁用思考并开启 JSON 输出。任务只允许当前 Fixture 场景的按钮点击，最多两步。单次请求 60 秒，任务 140 秒，最多发送 10 次，每次上下文正文限制 9000 字节、输出限制 1024 tokens。测试脚本的费用估算按[官方价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing)的峰值单价记录，单位为元，用量不全时为 null。实际扣费以服务商账单为准。
 

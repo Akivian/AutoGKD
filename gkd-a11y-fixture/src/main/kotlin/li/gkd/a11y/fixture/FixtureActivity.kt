@@ -34,6 +34,7 @@ class FixtureActivity : Activity() {
     private var eventSource: View? = null
     private var scenario: String? = "initial"
     private var agentClicks = 0
+    private var loadedProbe = "SINGLE"
     private var clickTrace = ""
     private var agentLongPresses = 0
     private var agentInput = ""
@@ -162,7 +163,15 @@ class FixtureActivity : Activity() {
     }
 
     private fun showAgentActions(probe: String?) {
-        clickTrace = if (probe == "DONE") "Blue" else ""
+        loadedProbe =
+            when (probe) {
+                "CHOICE",
+                "ORDER",
+                "DONE",
+                "MISSING" -> probe
+                else -> "SINGLE"
+            }
+        clickTrace = if (loadedProbe == "DONE") "Blue" else ""
         agentClicks = 0
         agentLongPresses = 0
         agentInput = ""
@@ -174,7 +183,7 @@ class FixtureActivity : Activity() {
             }
         val status = TextView(this).apply { text = "Agent fixture ready" }
         layout.addView(status)
-        if (probe in listOf("CHOICE", "ORDER", "DONE", "MISSING")) {
+        if (loadedProbe != "SINGLE") {
             fun update() {
                 status.text = "Record: " + clickTrace.ifEmpty { "empty" }
                 save()
@@ -282,6 +291,7 @@ class FixtureActivity : Activity() {
                 .put("now", SystemClock.uptimeMillis())
                 .apply {
                     if (scenario == "agent-actions") {
+                        put("probe", loadedProbe)
                         put("agentClicks", agentClicks)
                         put("clickTrace", clickTrace)
                         put("agentLongPresses", agentLongPresses)

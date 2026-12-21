@@ -11,7 +11,7 @@ import { DesktopClient, until } from '../lib/desktop-client.ts';
 import { repositoryRoot } from '../lib/local-paths.ts';
 
 type FixtureState = {
-  scenario: string; clickTrace: string; agentClicks: number; agentLongPresses: number;
+  scenario: string; probe: string; clickTrace: string; agentClicks: number; agentLongPresses: number;
   agentInput: string; agentScrollY: number; now: number;
 };
 type SmokeResult = { success: boolean; code: string; message: string; elapsedMillis: number };
@@ -87,7 +87,8 @@ export async function checkAgentActions(serial: string, output: string, mode: 'a
         await capture('01-open');
         if (mode !== 'actions') {
           const before = await fixtureState();
-          assert.equal(before?.agentClicks, 0);
+          assert.equal(before?.probe, probe, 'Unexpected fixture probe before model handoff');
+          assert.equal(before.agentClicks, 0);
           if (live) assert.equal(before.clickTrace, probe === 'DONE' ? 'Blue' : '');
           const handoff = `cache/agent-flash-${probe}`;
           try {
@@ -120,7 +121,8 @@ export async function checkAgentActions(serial: string, output: string, mode: 'a
                 assert.ok(Number(result.calls) >= expected.clicks + 1 && Number(result.calls) <= 10);
               } else assert.equal(result.calls, '2');
               const after = await fixtureState();
-              assert.equal(after?.agentClicks, expected.clicks);
+              assert.equal(after?.probe, probe, 'Fixture probe changed during run');
+              assert.equal(after.agentClicks, expected.clicks);
               if (live) assert.equal(after.clickTrace, expected.trace);
               assert.equal(after.agentLongPresses, 0);
               assert.equal(after.agentInput, '');
