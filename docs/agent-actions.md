@@ -69,8 +69,9 @@ flowchart TD
 val resolver = AgentNodeResolver { observationId, nodeId, root ->
     observation.resolveCurrent(observationId, nodeId, root)
 }
+// 每次决策按本帧构造，frame 为 Harness 已核对在授权范围内的观察结果
 val executor = AgentActionExecutor(
-    AndroidAgentActionBackend(resolver, expectedForeground = "li.gkd.a11y.fixture"),
+    AndroidAgentActionBackend(resolver, packages, expectedForeground = frame.packageName),
 )
 ```
 
@@ -82,12 +83,14 @@ val executor = AgentActionExecutor(
 
 ### L5 接入条件
 
-Harness 负责授权，只有专用 Fixture 的 Debug 单项入口绑定了全局动作的目标包。构造参数 `expectedForeground` 应来自决策时已授权的目标，不能在派发时从前台反推。它不授予模型任何新动作权限。
+Harness 判断任务允许的应用和动作，Action 只复核本次请求的真实目标与执行前提，不按应用包名或控件类别追加业务限制。可点击的系统设置行、开关和可勾选控件按普通 CLICK 处理。
+
+BACK 和 SWIPE 没有目标节点，前台绑定通过构造参数 `expectedForeground` 传入。Harness 每次决策用本帧 `ObservationSession.Result.packageName` 构造一次 backend，跨应用后下一帧自然换成新包名，不在派发时从当前前台反推。构造仅包装 Resolver，无设备读取。未绑定时 BACK/SWIPE 一律拒绝，参数不授予模型任何新动作权限。节点动作由 Observation 的一次性帧绑定包名与窗口。
 
 | 动作 | 派发前与结果 | 独立复核 |
 | --- | --- | --- |
 | OPEN_APP | 仅接受精确包名或配置的别名，启动组件必须属于目标包。无法解析或无启动入口返回 `PACKAGE_NOT_FOUND` | `SUCCESS` 仅表示已提交启动请求。等待新的观察同时确认目标包与页面特征，超时则停止 |
-| CLICK | 当前映射失效返回 `NODE_NOT_FOUND`。可勾选控件、常见开关类和未经证实的系统设置行返回 `NODE_NOT_ACTIONABLE` | Fixture 以独立点击计数为准。系统设置行可能代理子开关，当前拒绝 `com.android.settings` 全部点击，待 Observation 与 Harness 确认只读详情入口 |
+| CLICK | 当前映射失效返回 `NODE_NOT_FOUND`，刷新失败或窗口、内容变化返回 `STALE_NODE`，不可点击、隐藏、禁用返回 `NODE_NOT_ACTIONABLE` | Fixture 以独立点击计数为准。可点击不等于导航安全，点击后由 Harness 重新观察后态 |
 | BACK / SWIPE | 在串行通道内重读活动根。无根返回 `SCREEN_UNAVAILABLE`，未绑定或包名变化返回 `ACTION_REJECTED`。服务不可用返回 `SERVICE_UNAVAILABLE`，协程取消继续传播 | 分别检查导航栈和偏移。根读取与系统派发不具备原子性，同包换页仍需 Harness 检查，已派发动作无法撤回 |
 | SWIPE | 两端必须在屏幕和活动根区域内，否则返回 `OUT_OF_BOUNDS`。坐标为绝对像素，向下浏览时由 Harness 指定向上的手势 | 根范围不能区分多个容器。由 Observation 确认可见容器，无法确认则不派发。到底时可能成功但偏移不变，不自动重试 |
 | INPUT | 刷新后仍须可编辑、可用且非密码框。拒绝返回 `NODE_NOT_ACTIONABLE`，刷新失败返回 `STALE_NODE` | 仅用合成文本核对 Fixture 内容。真实输入目标的映射待联调，不记录输入值 |
@@ -227,7 +230,7 @@ pnpm app-tools device-agent-action-check --serial emulator-5560 --output .local/
 
 如为新的模拟器，首次打开 GKD 后按需允许通知以启动 Debug 服务。测试 fixture 会保留在本轮测试应用记录中，整轮结束可使用现有 `device-test-apps --operation cleanup` 工具清理。
 
-经授权的只读联调从 `openApp("设置")` 打开主页，不使用蓝牙子页捷径。由 Harness 重新观察并确认前台和页面，不以固定等待代替检查。无法确认安全入口或可信状态时停止并报告无法判断，不切换蓝牙、不配对、不更改设置。Fixture 回归不代表真实设置验收。
+联调从 `openApp("设置")` 打开主页，不使用蓝牙子页捷径。由 Harness 重新观察并确认前台和页面，不以固定等待代替检查。仅在隔离设备上验收，Fixture 回归不代表真实设置验收。
 
 各设备的设置界面、应用包可见性、系统后台启动限制可能有差异，实际页面节点编号由 UI 树压缩模块提供，必须在设备联调时记录执行结果。
 

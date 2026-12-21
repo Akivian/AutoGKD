@@ -67,28 +67,13 @@ public final class AndroidAgentActions {
                 && (!node.isEditable() || node.isPassword() || mapped.isPassword())) {
             return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Not a plain editable field");
         }
-        if (action.type == AgentAction.Type.CLICK) {
-            if (!node.isClickable() || node.isCheckable() || mapped.isCheckable()
-                    || isToggleClass(node.getClassName())) {
-                return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Not a safe navigation target");
-            }
-            // A clickable Settings row can toggle its child. The current resolver
-            // cannot attest to a separate, navigation-only entry on each ROM.
-            if (TextUtils.equals("com.android.settings", root.getPackageName())) {
-                return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Settings entry is unverified");
-            }
+        if (action.type == AgentAction.Type.CLICK && !node.isClickable()) {
+            return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Node is not clickable");
         }
         if (action.type == AgentAction.Type.LONG_PRESS && !node.isLongClickable()) {
             return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Node is not long-clickable");
         }
         return new NodeResolution(node, null);
-    }
-
-    private static boolean isToggleClass(CharSequence name) {
-        String type = String.valueOf(name);
-        return type.endsWith("Switch") || type.endsWith("SwitchCompat")
-                || type.endsWith("ToggleButton") || type.endsWith("CheckBox")
-                || type.endsWith("RadioButton") || type.endsWith("CompoundButton");
     }
 
     static AgentActionResult checkForeground(String expectedPackage, AccessibilityNodeInfo root) {

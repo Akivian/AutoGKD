@@ -88,12 +88,12 @@ public class ObservationActionTest {
         assertNull(resolve(AgentAction.click(frame.observationId, "1"), root).failure);
     }
 
-    @Test public void unchangedToggleIsRefusedAndObservationCannotBeReplayed() {
+    @Test public void unchangedToggleIsDispatchableOnceAndObservationCannotBeReplayed() {
         AccessibilityNodeInfo toggle = node("Bluetooth", true);
         toggle.setCheckable(true);
         ObservationSession.Result frame = session.observe(7, toggle, 10, 1, 100);
         AgentAction click = AgentAction.click(frame.observationId, "1");
-        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE, resolve(click, toggle).failure.code);
+        assertNull(resolve(click, toggle).failure);
         assertEquals(AgentActionResult.Code.NODE_NOT_FOUND, resolve(click, toggle).failure.code);
         assertEquals(1, refreshes);
     }

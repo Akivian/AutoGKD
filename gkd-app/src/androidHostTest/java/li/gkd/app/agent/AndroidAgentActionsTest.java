@@ -131,17 +131,28 @@ public class AndroidAgentActionsTest {
                 resolve(actions, AgentAction.longPress("obs-1", "n1"), root).failure.code);
     }
 
+    /** Harness owns app and action scope. Package or widget class alone must not block a valid click. */
     @Test
-    public void refusesUnverifiedSettingsRowsAndSwitchesWithoutCheckableFlag() {
+    public void clickableSettingsRowsAndTogglesAreNotRefusedByPackageOrClass() {
         AgentAction click = AgentAction.click("obs-1", "n1");
         AccessibilityNodeInfo row = node("com.android.settings");
         row.setClassName("android.widget.LinearLayout");
-        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
-                resolve(actions(row), click, row).failure.code);
+        assertNull(resolve(actions(row), click, row).failure);
         AccessibilityNodeInfo toggle = node(PACKAGE);
         toggle.setClassName("android.widget.Switch");
+        toggle.setCheckable(true);
+        assertNull(resolve(actions(toggle), click, toggle).failure);
+
+        toggle.setClickable(false);
         assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
                 resolve(actions(toggle), click, toggle).failure.code);
+        toggle.setClickable(true);
+        toggle.setEnabled(false);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions(toggle), click, toggle).failure.code);
+        toggle.setEnabled(true);
+        assertEquals(AgentActionResult.Code.STALE_NODE,
+                actions(toggle).resolveNode(click, toggle, copy -> false).failure.code);
     }
 
     @Test
