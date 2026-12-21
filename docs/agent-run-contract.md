@@ -1,6 +1,6 @@
 # Agent 页面接入契约（开发中）
 
-公共类型见 [AgentRun.kt](../gkd-app/src/commonMain/kotlin/li/gkd/app/agent/AgentRun.kt) 与 [AgentSettings.kt](../gkd-app/src/commonMain/kotlin/li/gkd/app/agent/AgentSettings.kt)。宿主通过 `agentHost()` 取得 Android 应用级 AgentHost，Desktop 返回 PlatformResult.Unsupported。将同一 host.runs 注入页面，页面不得创建控制器或持有 Android 会话。
+公共类型见 [AgentRun.kt](../gkd-app/src/commonMain/kotlin/li/gkd/app/agent/AgentRun.kt) 与 [AgentSettings.kt](../gkd-app/src/commonMain/kotlin/li/gkd/app/agent/AgentSettings.kt)。本次交付共享契约，Android 宿主和平台获取函数随运行实现另交。UI 先按 `PlatformResult<AgentHost>` 注入，缺少宿主时保持 Unsupported。将同一 host.runs 注入页面，页面不得创建控制器或持有 Android 会话。
 
 ## 提交与停止
 
@@ -8,9 +8,17 @@
 
 页面 ViewModel 持有输入草稿。提交 AgentRequest 时提供 goal、allowedPackages 和 capability，默认 30 步、300 秒。仅允许缩小已保存的应用与能力范围。不要添加手动起始应用选择。AutoGKD 自身不作为任务目标。启动时若前台为宿主且允许 OPEN_APP，单候选直接启动，多候选由模型从允许列表选择，宿主页面不上传。观察模式要求当前前台已获授权。
 
-当前设备路径有 WAIT、CLICK 和 OPEN_APP。OBSERVE 仅含 WAIT。INTERACT 和 FULL 暂共用已接通能力，待 Action 前台绑定与 Observation 多动作 Resolver 交付后接入其余动作。UI 不应把待接入动作展示为已支持。
+能力上限为 OBSERVE（WAIT）、INTERACT（增加 CLICK、SWIPE、BACK、OPEN_APP）和 FULL（再增加 INPUT、LONG_PRESS）。实际能力还取决于设备端接入情况。当前 dev 仅有 Fixture 点击入口。UI 不应把待接入动作展示为已支持。
 
-Android 用户任务在前台启动并等待 AgentTaskService 通知就绪。通知只显示步数，停止绑定 runId，任务结束释放。权限不足或服务未能启动时不会继续派发。进程终止不重放未完成操作。Debug Fixture 独立运行，不证明通知入口已验收。
+以下是 UI 可直接构造的请求示例，应用范围必须取自已保存授权。Android 前台服务及通知停止属于后续运行实现。
+
+```kotlin
+val request = AgentRequest(
+    goal = "查找明天的日程",
+    allowedPackages = setOf("example.calendar", "example.clock"),
+    capability = AgentCapability.INTERACT,
+)
+```
 
 - Accepted 仅表示受理。以 state 为准，任务可能已经结束。
 - Busy 表示上一次任务仍在运行或清理。Rejected 保留具体原因，原状态不变。MATCH_ENABLED 提示用户手动关闭规则匹配，保留无障碍服务。
