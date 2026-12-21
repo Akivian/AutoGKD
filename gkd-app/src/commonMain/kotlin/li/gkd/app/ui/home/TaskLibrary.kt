@@ -23,7 +23,7 @@ class TaskLibrary(private val storage: () -> SettingsStorage = { FileSettingsSto
     suspend fun load() = change { it }
 
     suspend fun add(task: TaskDraft) {
-        requireNotNull(task.request())
+        require(task.valid)
         change { listOf(task) + (it - task) }
     }
 

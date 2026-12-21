@@ -8,44 +8,72 @@ import li.gkd.app.agent.AgentRuns
 import li.gkd.app.agent.AgentStart
 import li.gkd.app.platform.PlatformResult
 
-const val AGENT_FIXTURE = "li.gkd.a11y.fixture"
+import li.gkd.app.agent.AgentCapability
+import li.gkd.app.agent.AgentSettings
 
 @kotlinx.serialization.Serializable
 data class TaskDraft(
     val goal: String = "",
     val steps: String = "30",
     val seconds: String = "300",
+    val packages: Set<String> = emptySet(),
+    val level: AgentCapability = AgentCapability.OBSERVE,
 ) {
     val validSteps get() = (steps.toIntOrNull() ?: 0) > 0
     val validSeconds get() = (seconds.toLongOrNull() ?: 0L) in 1L..(Long.MAX_VALUE / 1000L)
 
+    val valid get() = goal.isNotBlank() && validSteps && validSeconds
+
     fun request(): AgentRequest? {
-        if (goal.isBlank() || !validSteps || !validSeconds) return null
-        return AgentRequest(goal.trim(), AGENT_FIXTURE, steps.toInt(), seconds.toLong() * 1000L)
+        if (!valid || packages.isEmpty() || packages.any { it.isBlank() }) return null
+        return AgentRequest(goal.trim(), packages.toSet(), steps.toInt(), seconds.toLong() * 1000L, level)
     }
 }
 
 fun AgentRequest.editableDraft(): TaskDraft? {
-    if (packageName != AGENT_FIXTURE || timeoutMillis % 1000L != 0L) return null
-    val draft = TaskDraft(goal, maxSteps.toString(), (timeoutMillis / 1000).toString())
+    if (timeoutMillis % 1000L != 0L) return null
+    val draft = TaskDraft(goal, maxSteps.toString(), (timeoutMillis / 1000).toString(), allowedPackages.toSet(), capability)
     return draft.takeIf { it.request() == this }
 }
 
 /** Owned by HomeViewModel. The host owns the controller and its lifetime. */
-class TaskComposer(private val capability: PlatformResult<AgentRuns>) {
+class TaskComposer(capability: PlatformResult<AgentRuns>,
+    private val authorization: () -> AgentSettings?,) {
     val draft: StateFlow<TaskDraft>
         field = MutableStateFlow(TaskDraft())
+
+    val lastStart: StateFlow<PlatformResult<AgentStart>?>
+        field = MutableStateFlow(null)
 
     val runs = (capability as? PlatformResult.Success)?.value
 
     fun edit(value: TaskDraft) {
+        lastStart.value = null
         draft.value = value
+    }
+
+    fun permitted(value: TaskDraft, settings: AgentSettings?): Boolean {
+        val request = value.request() ?: return false
+        return settings != null && settings.consent && settings.permits(request)
+    }
+
+    fun submitDisplayed(displayed: TaskDraft) {
+        if (displayed != draft.value || displayed.request() == null) return
+        lastStart.value = submit()
     }
 
     fun submit(): PlatformResult<AgentStart> {
         val service = runs ?: return PlatformResult.Unsupported
         val request = draft.value.request()
             ?: return PlatformResult.Success(AgentStart.Rejected(AgentStart.Reason.INVALID_REQUEST))
+        val saved = authorization()
+        val reason = when {
+            saved == null -> AgentStart.Reason.MODEL_UNCONFIGURED
+            !saved.permits(request) -> AgentStart.Reason.OUT_OF_SCOPE
+            !saved.consent -> AgentStart.Reason.CONSENT_REQUIRED
+            else -> null
+        }
+        if (reason != null) return PlatformResult.Success(AgentStart.Rejected(reason))
         val outcome = service.start(request)
         if (outcome is AgentStart.Accepted) draft.value = draft.value.copy(goal = "")
         return PlatformResult.Success(outcome)

@@ -7,6 +7,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.ui.home.*
 
+const val AGENT_FIXTURE = "li.gkd.a11y.fixture"
+private val grant = AgentSettings("https://example.org", "test", setOf(AGENT_FIXTURE), consent = true)
+private fun scoped(goal: String, steps: String = "30", seconds: String = "300") =
+    TaskDraft(goal, steps, seconds, grant.allowedPackages, grant.capability)
+
 class TaskComposerTest {
     @Test
     fun stoppingKeepsLateUsageAndRetryRequiresConfirmation() = runBlocking {
@@ -21,8 +26,8 @@ class TaskComposerTest {
                     withContext(NonCancellable) { release.await() }
                 }
             }
-            val composer = TaskComposer(PlatformResult.Success(runs))
-            val draft = TaskDraft("test", "7", "12")
+            val composer = TaskComposer(PlatformResult.Success(runs)) { grant }
+            val draft = scoped("test", "7", "12")
             fun submit() = (composer.submit() as PlatformResult.Success).value
             composer.edit(draft)
             val id = assertIs<AgentStart.Accepted>(submit()).runId
@@ -70,7 +75,7 @@ class TaskComposerTest {
     fun editableResultMustRoundTripWithoutChangingTargetOrLimits() {
         val original = AgentRequest("click", AGENT_FIXTURE, 7, 12000L)
         assertEquals(original, original.editableDraft()?.request())
-        assertNull(original.copy(packageName = "other").editableDraft())
+        assertEquals(setOf("other"), original.copy(packageName = "other").editableDraft()?.packages)
         assertNull(original.copy(timeoutMillis = 12500L).editableDraft())
         assertNull(original.copy(maxSteps = 0).editableDraft())
     }
@@ -78,10 +83,10 @@ class TaskComposerTest {
     @Test
     fun validatesBeforeDispatch() {
         assertNull(TaskDraft().request())
-        assertNull(TaskDraft("go", "0").request())
-        assertNull(TaskDraft("go", seconds = Long.MAX_VALUE.toString()).request())
-        assertEquals(AgentRequest("go", "li.gkd.a11y.fixture"), TaskDraft(" go ").request())
-        assertEquals(PlatformResult.Unsupported, TaskComposer(PlatformResult.Unsupported).submit())
+        assertNull(scoped("go", "0").request())
+        assertNull(scoped("go", seconds = Long.MAX_VALUE.toString()).request())
+        assertEquals(AgentRequest("go", "li.gkd.a11y.fixture"), scoped(" go ").request())
+        assertEquals(PlatformResult.Unsupported, TaskComposer(PlatformResult.Unsupported) { null }.submit())
     }
 
     @Test
@@ -93,8 +98,8 @@ class TaskComposerTest {
             override fun start(request: AgentRequest) = outcome
             override fun stop(runId: String) { stops++ }
         }
-        val composer = TaskComposer(PlatformResult.Success(service))
-        val draft = TaskDraft("go", "5")
+        val composer = TaskComposer(PlatformResult.Success(service)) { grant }
+        val draft = scoped("go", "5")
         composer.edit(draft)
         assertEquals(PlatformResult.Success(AgentStart.Busy), composer.submit())
         assertEquals(draft, composer.draft.value)

@@ -1,5 +1,7 @@
 package li.gkd.app.ui.home
 
+import li.gkd.app.META
+
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,7 +31,7 @@ import li.gkd.db.SubscriptionIds
 
 /** Business state owned by the HomeRoute navigation entry. */
 class HomeViewModel(
-    capability: li.gkd.app.platform.PlatformResult<li.gkd.app.agent.AgentRuns> =
+    capability: li.gkd.app.platform.PlatformResult<li.gkd.app.agent.AgentHost> =
         li.gkd.app.platform.PlatformResult.Unsupported,
 ) : BaseViewModel() {
     val settingsDialogVisible: StateFlow<Boolean>
@@ -115,7 +117,8 @@ class HomeViewModel(
         scope.launch { library.remove(task) }
     }
 
-    val composer = TaskComposer(capability)
+    val agentConfig = AgentConfiguration(capability, META.appId, scope)
+    val composer = TaskComposer(agentConfig.runs) { agentConfig.state.value.settings }
     val homeState =
         HomeState(
             onTabChanged = { tab ->
