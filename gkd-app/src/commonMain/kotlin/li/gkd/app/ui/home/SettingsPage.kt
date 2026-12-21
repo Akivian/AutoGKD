@@ -48,6 +48,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun settingsPage(
     vm: HomeViewModel,
+    tab: BottomNavItem,
 ): ScaffoldExt {
     val host = LocalUiHost.current
     val mainVm = MainViewModel.requireCurrent()
@@ -80,172 +81,175 @@ fun settingsPage(
         }
     }
     val scroll = rememberColumnScrollState()
-    ResetPageScrollOnRequest(vm.homeState, BottomNavItem.Settings, scroll::resetScrollAndAwait)
+    ResetPageScrollOnRequest(vm.homeState, tab, scroll::resetScrollAndAwait)
     return ScaffoldExt(
-        BottomNavItem.Settings,
+        tab,
         modifier = Modifier.gkTopAppBarScroll(scroll.scrollBehavior),
         topBar = {
             GkTopAppBar(
+                navigationIcon = { GkHomeBack(vm.homeState) },
                 scrollBehavior = scroll.scrollBehavior,
-                title = { Text(BottomNavItem.Settings.label) },
+                title = { Text(tab.label) },
             )
         },
         content = { padding ->
             Column(modifier = Modifier.padding(padding).verticalScroll(scroll.scrollState)) {
-                Text(
-                    text = stringResource(Res.string.settings_general),
-                    modifier = Modifier.titleItemPadding(showTop = false),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                GkSettingItem(
-                    title = stringResource(Res.string.action_toast),
-                    subtitle =
-                        listOf(
-                                if (!store.toastWhenClick) stringResource(Res.string.turned_off)
-                                else if (store.useSystemToast)
-                                    stringResource(Res.string.action_toast_style_system)
-                                else "",
-                                store.actionToast.lineSequence().joinToString(" ").trim(),
-                            )
-                            .filter { it.isNotEmpty() }
-                            .joinToString(" · "),
-                    subtitleMaxLines = 1,
-                    subtitleOverflow = TextOverflow.Ellipsis,
-                    onClick = { mainVm.navigator.navigate(ActionToastRoute) },
-                )
-
-                val rules by ruleGroupState.collectAsStateWithLifecycle()
-                val count by SettingsRepository.actionCount.collectAsStateWithLifecycle()
-                val groups = rules.value?.groups
-                val summary =
-                    when (val state = rules) {
-                        Loadable.Loading -> null
-                        is Loadable.Failure -> stringResource(Res.string.data_load_failed)
-                        is Loadable.Ready -> {
-                            val ruleSummary =
-                                dashboardSummary(state.value.groups)
-                                    ?: stringResource(Res.string.rules_empty)
-                            if (count > 0)
-                                stringResource(
-                                    Res.string.action_count_summary,
-                                    ruleSummary,
-                                    count.toString(),
+                if (tab == BottomNavItem.Settings) {
+                    Text(
+                        text = stringResource(Res.string.settings_general),
+                        modifier = Modifier.titleItemPadding(showTop = false),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    GkSettingItem(
+                        title = stringResource(Res.string.action_toast),
+                        subtitle =
+                            listOf(
+                                    if (!store.toastWhenClick) stringResource(Res.string.turned_off)
+                                    else if (store.useSystemToast)
+                                        stringResource(Res.string.action_toast_style_system)
+                                    else "",
+                                    store.actionToast.lineSequence().joinToString(" ").trim(),
                                 )
-                            else ruleSummary
-                        }
-                    }
-                fun format(text: String) =
-                    formatNotificationTemplate(
-                        text,
-                        groups?.globalGroups?.size,
-                        groups?.appSize,
-                        groups?.appGroupSize,
-                        count,
+                                .filter { it.isNotEmpty() }
+                                .joinToString(" · "),
+                        subtitleMaxLines = 1,
+                        subtitleOverflow = TextOverflow.Ellipsis,
+                        onClick = { mainVm.navigator.navigate(ActionToastRoute) },
                     )
 
-                val title =
-                    if (store.useCustomNotifText) format(store.customNotifTitle) else appName
-                val text =
-                    if (store.useCustomNotifSubtitle) format(store.customNotifText) else summary
-                GkSettingItem(
-                    stringResource(Res.string.notification_text),
-                    subtitle =
-                        listOfNotNull(title, text)
-                            .map {
-                                it.lineSequence().joinToString(" ").trim()
+                    val rules by ruleGroupState.collectAsStateWithLifecycle()
+                    val count by SettingsRepository.actionCount.collectAsStateWithLifecycle()
+                    val groups = rules.value?.groups
+                    val summary =
+                        when (val state = rules) {
+                            Loadable.Loading -> null
+                            is Loadable.Failure -> stringResource(Res.string.data_load_failed)
+                            is Loadable.Ready -> {
+                                val ruleSummary =
+                                    dashboardSummary(state.value.groups)
+                                        ?: stringResource(Res.string.rules_empty)
+                                if (count > 0)
+                                    stringResource(
+                                        Res.string.action_count_summary,
+                                        ruleSummary,
+                                        count.toString(),
+                                    )
+                                else ruleSummary
                             }
-                            .filter { it.isNotEmpty() }
-                            .joinToString(" · "),
-                    subtitleMaxLines = 1,
-                    subtitleOverflow = TextOverflow.Ellipsis,
-                    onClick = { mainVm.navigator.navigate(NotificationTextRoute) },
-                )
+                        }
+                    fun format(text: String) =
+                        formatNotificationTemplate(
+                            text,
+                            groups?.globalGroups?.size,
+                            groups?.appSize,
+                            groups?.appGroupSize,
+                            count,
+                        )
 
-                GkTextSwitch(
-                    title = stringResource(Res.string.hide_from_recents),
-                    checked = store.excludeFromRecents,
-                    onCheckedChange = ::setExcludeFromRecents,
-                )
+                    val title =
+                        if (store.useCustomNotifText) format(store.customNotifTitle) else appName
+                    val text =
+                        if (store.useCustomNotifSubtitle) format(store.customNotifText) else summary
+                    GkSettingItem(
+                        stringResource(Res.string.notification_text),
+                        subtitle =
+                            listOfNotNull(title, text)
+                                .map {
+                                    it.lineSequence().joinToString(" ").trim()
+                                }
+                                .filter { it.isNotEmpty() }
+                                .joinToString(" · "),
+                        subtitleMaxLines = 1,
+                        subtitleOverflow = TextOverflow.Ellipsis,
+                        onClick = { mainVm.navigator.navigate(NotificationTextRoute) },
+                    )
 
-                GkSettingItem(
-                    title = stringResource(Res.string.keep_alive_strategy),
-                    onClick = { mainVm.navigator.navigate(KeepAliveRoute) },
-                )
+                    GkTextSwitch(
+                        title = stringResource(Res.string.hide_from_recents),
+                        checked = store.excludeFromRecents,
+                        onCheckedChange = ::setExcludeFromRecents,
+                    )
 
-                val gestureServices by mainVm.gestureServices.collectAsStateWithLifecycle()
-                val gestureServiceState = gestureServices
-                if (gestureServiceState is Loadable.Ready) {
-                    AnimatedVisibility(
-                        visible = gestureServiceState.value.isNotEmpty(),
-                        enter = expandVertically(expandFrom = Alignment.Top),
-                        exit = shrinkVertically(shrinkTowards = Alignment.Top),
-                    ) {
-                        GkSettingItem(
-                            title = stringResource(Res.string.touch_optimization_title),
-                            onClick = { mainVm.navigator.navigate(TouchOptimizationRoute) },
+                    GkSettingItem(
+                        title = stringResource(Res.string.keep_alive_strategy),
+                        onClick = { mainVm.navigator.navigate(KeepAliveRoute) },
+                    )
+
+                    val gestureServices by mainVm.gestureServices.collectAsStateWithLifecycle()
+                    val gestureServiceState = gestureServices
+                    if (gestureServiceState is Loadable.Ready) {
+                        AnimatedVisibility(
+                            visible = gestureServiceState.value.isNotEmpty(),
+                            enter = expandVertically(expandFrom = Alignment.Top),
+                            exit = shrinkVertically(shrinkTowards = Alignment.Top),
+                        ) {
+                            GkSettingItem(
+                                title = stringResource(Res.string.touch_optimization_title),
+                                onClick = { mainVm.navigator.navigate(TouchOptimizationRoute) },
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = store.enableBlockA11yAppList) {
+                        Text(
+                            text = stringResource(Res.string.a11y_label),
+                            modifier = Modifier.titleItemPadding(),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                }
-
-                AnimatedVisibility(visible = store.enableBlockA11yAppList) {
+                    GkTextSwitch(
+                        title = stringResource(Res.string.service_partial_disable),
+                        checked = store.enableBlockA11yAppList,
+                        onCheckedChange = {
+                            if (it) {
+                                mainVm.navigator.navigate(BlockA11ySetupRoute)
+                            } else {
+                                SettingsRepository.setBlockA11yAppListEnabled(false)
+                            }
+                        },
+                    )
+                    AnimatedVisibility(visible = store.enableBlockA11yAppList) {
+                        GkSettingItem(
+                            title = stringResource(Res.string.whitelist_title),
+                            onClickLabel = stringResource(Res.string.a11y_whitelist_open),
+                            onClick = {
+                                mainVm.navigator.navigate(BlockA11yAppListRoute)
+                            },
+                        )
+                    }
+                } else {
                     Text(
-                        text = stringResource(Res.string.a11y_label),
+                        text = stringResource(Res.string.settings_other),
                         modifier = Modifier.titleItemPadding(),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
-                }
-                GkTextSwitch(
-                    title = stringResource(Res.string.service_partial_disable),
-                    checked = store.enableBlockA11yAppList,
-                    onCheckedChange = {
-                        if (it) {
-                            mainVm.navigator.navigate(BlockA11ySetupRoute)
-                        } else {
-                            SettingsRepository.setBlockA11yAppListEnabled(false)
-                        }
-                    },
-                )
-                AnimatedVisibility(visible = store.enableBlockA11yAppList) {
+
                     GkSettingItem(
-                        title = stringResource(Res.string.whitelist_title),
-                        onClickLabel = stringResource(Res.string.a11y_whitelist_open),
+                        title = stringResource(Res.string.settings_interface),
+                        onClick = { mainVm.navigator.navigate(InterfaceSettingsRoute) },
+                    )
+                    GkSettingItem(
+                        title = stringResource(Res.string.backup_restore),
                         onClick = {
-                            mainVm.navigator.navigate(BlockA11yAppListRoute)
+                            vm.setBackupDialog(BackupDialog.Main)
+                        },
+                    )
+                    GkSettingItem(
+                        title = stringResource(Res.string.advanced_settings),
+                        onClick = {
+                            mainVm.navigator.navigate(AdvancedPageRoute)
+                        },
+                    )
+                    GkSettingItem(
+                        title = stringResource(Res.string.about_title),
+                        onClick = {
+                            mainVm.navigator.navigate(AboutRoute)
                         },
                     )
                 }
-
-                Text(
-                    text = stringResource(Res.string.settings_other),
-                    modifier = Modifier.titleItemPadding(),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-
-                GkSettingItem(
-                    title = stringResource(Res.string.settings_interface),
-                    onClick = { mainVm.navigator.navigate(InterfaceSettingsRoute) },
-                )
-                GkSettingItem(
-                    title = stringResource(Res.string.backup_restore),
-                    onClick = {
-                        vm.setBackupDialog(BackupDialog.Main)
-                    },
-                )
-                GkSettingItem(
-                    title = stringResource(Res.string.advanced_settings),
-                    onClick = {
-                        mainVm.navigator.navigate(AdvancedPageRoute)
-                    },
-                )
-                GkSettingItem(
-                    title = stringResource(Res.string.about_title),
-                    onClick = {
-                        mainVm.navigator.navigate(AboutRoute)
-                    },
-                )
 
                 GkPageBottomSpace()
             }

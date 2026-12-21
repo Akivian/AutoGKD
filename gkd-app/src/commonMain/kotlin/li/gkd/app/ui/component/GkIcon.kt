@@ -2,6 +2,13 @@ package li.gkd.app.ui.component
 
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
@@ -174,6 +181,13 @@ fun getIconDefaultDesc(imageVector: ImageVector): String? =
     }
 
 object GkIcons {
+    val Tasks get() = Icons.Outlined.CheckBox
+    val Sparkle get() = Icons.Outlined.AutoAwesome
+    val ToolGrid get() = Icons.Outlined.GridView
+    val Tune get() = Icons.Outlined.Tune
+    val Folder get() = Icons.Outlined.FolderOpen
+    val Build get() = Icons.Outlined.Build
+    val Cube get() = Icons.Outlined.Inventory2
     val NetworkNode
         get() = SharedNetworkNode
 

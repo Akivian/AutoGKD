@@ -12,11 +12,22 @@ class HomeState(
     private val onTabChanged: (BottomNavItem) -> Unit = {},
 ) {
     val selectedTab: StateFlow<BottomNavItem>
-        field = MutableStateFlow<BottomNavItem>(BottomNavItem.Dashboard)
+        field = MutableStateFlow<BottomNavItem>(BottomNavItem.Assistant)
     val scrollResetRequest: StateFlow<PageScrollResetRequest?>
         field = MutableStateFlow<PageScrollResetRequest?>(null)
     private var nextRequestId = 0L
     private var previousClick: Pair<BottomNavItem, Long>? = null
+
+    private var source: BottomNavItem = BottomNavItem.Tools
+
+    fun openFromPrimary(tab: BottomNavItem) {
+        if (selectedTab.value in BottomNavItem.primary) source = selectedTab.value
+        selectTab(tab)
+    }
+
+    fun goBack() {
+        if (selectedTab.value !in BottomNavItem.primary) selectTab(source)
+    }
 
     fun selectTab(tab: BottomNavItem) {
         if (selectedTab.value != tab) {

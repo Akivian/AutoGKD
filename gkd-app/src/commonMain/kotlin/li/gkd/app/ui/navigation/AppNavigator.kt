@@ -16,7 +16,7 @@ class AppNavigator(private val scope: CoroutineScope) {
     private var pendingHomeTab: BottomNavItem? = null
 
     val selectedHomeTab: BottomNavItem
-        get() = homeState?.selectedTab?.value ?: pendingHomeTab ?: BottomNavItem.Dashboard
+        get() = homeState?.selectedTab?.value ?: pendingHomeTab ?: BottomNavItem.Assistant
 
     fun bindHomeState(state: HomeState) {
         homeState = state

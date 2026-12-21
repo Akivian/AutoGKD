@@ -166,6 +166,15 @@ fun appListPage(
                 }
             }
             GkTopAppBar(
+                navigationIcon = {
+                    li.gkd.app.ui.component.GkIconButton(GkIcons.ArrowBack, onClick = {
+                        when {
+                            showSearchBar -> if (!host.hideIme()) vm.closeAppSearch()
+                            editWhiteListMode -> vm.closeAppListEdit()
+                            else -> vm.homeState.goBack()
+                        }
+                    })
+                },
                 scrollBehavior = scrollBehavior,
                 title = {
                     val firstShowSearchBar = remember { showSearchBar }

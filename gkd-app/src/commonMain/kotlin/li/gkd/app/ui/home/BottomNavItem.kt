@@ -39,11 +39,18 @@ sealed class BottomNavItem(
     object Settings :
         BottomNavItem(
             key = 3,
-            labelResource = Res.string.settings_title,
+            labelResource = Res.string.agent_settings,
             icon = GkIcons.Settings,
         )
 
+    object Tasks : BottomNavItem(4, Res.string.agent_tasks, GkIcons.Tasks)
+    object Assistant : BottomNavItem(5, Res.string.agent_assistant, GkIcons.Sparkle)
+    object Tools : BottomNavItem(6, Res.string.agent_tools, GkIcons.ToolGrid)
+
+    object Preferences : BottomNavItem(7, Res.string.settings_title, GkIcons.Settings)
+
     companion object {
-        val allSubObjects by lazy { arrayOf(Dashboard, SubsManage, AppList, Settings) }
+        val primary by lazy { listOf(Tasks, Assistant, Tools) }
+        val allSubObjects by lazy { arrayOf(Dashboard, SubsManage, AppList, Settings, Tasks, Assistant, Tools, Preferences) }
     }
 }

@@ -62,6 +62,7 @@
 
         <activity
             android:name="li.gkd.app.MainActivity"
+            android:windowSoftInputMode="adjustResize"
             android:configChanges="locale|layoutDirection|screenLayout|orientation|screenSize|smallestScreenSize"
             android:enableOnBackInvokedCallback="false"
             android:exported="true"

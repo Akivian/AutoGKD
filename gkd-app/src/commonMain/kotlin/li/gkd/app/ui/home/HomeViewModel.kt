@@ -28,7 +28,10 @@ import li.gkd.db.SubsItem
 import li.gkd.db.SubscriptionIds
 
 /** Business state owned by the HomeRoute navigation entry. */
-class HomeViewModel : BaseViewModel() {
+class HomeViewModel(
+    capability: li.gkd.app.platform.PlatformResult<li.gkd.app.agent.AgentRuns> =
+        li.gkd.app.platform.PlatformResult.Unsupported,
+) : BaseViewModel() {
     val settingsDialogVisible: StateFlow<Boolean>
         field = MutableStateFlow(false)
 
@@ -98,6 +101,21 @@ class HomeViewModel : BaseViewModel() {
         }
     }
 
+    val library = TaskLibrary()
+
+    init {
+        scope.launch { library.load() }
+    }
+
+    fun pin(task: TaskDraft) {
+        scope.launch { library.add(task) }
+    }
+
+    fun unpin(task: TaskDraft) {
+        scope.launch { library.remove(task) }
+    }
+
+    val composer = TaskComposer(capability)
     val homeState =
         HomeState(
             onTabChanged = { tab ->

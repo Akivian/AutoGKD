@@ -19,10 +19,13 @@ fun HomePage() {
     val subscriptions = vm.subscriptionsState.collectAsStateWithLifecycle()
     GkHomeHost(vm.homeState) { tab ->
         when (tab) {
+            BottomNavItem.Assistant -> assistantPage(vm)
+            BottomNavItem.Tasks -> tasksPage(vm)
+            BottomNavItem.Tools -> toolsPage(vm)
             BottomNavItem.Dashboard -> dashboardPage(vm, latest.value)
             BottomNavItem.AppList -> appListPage(vm, apps.value)
             BottomNavItem.SubsManage -> subsManagePage(vm, subscriptions.value)
-            BottomNavItem.Settings -> settingsPage(vm)
+            BottomNavItem.Settings, BottomNavItem.Preferences -> settingsPage(vm, tab)
         }
     }
 }
