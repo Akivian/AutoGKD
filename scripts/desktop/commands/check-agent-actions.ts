@@ -16,7 +16,7 @@ type FixtureState = {
 };
 type SmokeResult = { success: boolean; code: string; message: string; elapsedMillis: number };
 
-export async function checkAgentActions(serial: string, output: string) {
+export async function checkAgentActions(serial: string, output: string, mode: 'actions' | 'loop' = 'actions') {
   const folder = resolve(output);
   await mkdir(folder, { recursive: true });
   const adb = withInstallConfirmation(createAdb(serial));
@@ -36,7 +36,7 @@ export async function checkAgentActions(serial: string, output: string) {
     await withAutomationPaused(adb, folder, async () => {
       await installGkdDebug(adb);
       await ensureDeviceTestApp(adb, fixture, resolve(repositoryRoot, 'gkd-a11y-fixture/build/outputs/apk/debug/gkd-a11y-fixture-debug.apk'));
-      await adb('shell', 'am', 'start', '-n', `${pkg}/li.gkd.app.MainActivity`);
+      await adb('shell', 'am', 'start', '-W', '-n', `${pkg}/li.gkd.app.MainActivity`);
       await pause(1000);
       await withExistingDebugConnection(adb, AbortSignal.timeout(180_000), async ({ port, token }) => {
         await enableDebugAccessibility(adb, await readPreferredDebugAccessibility(port, token));
@@ -59,11 +59,45 @@ export async function checkAgentActions(serial: string, output: string) {
           await writeFile(resolve(folder, `${step}.png`), await adb('exec-out', 'screencap', '-p'));
         };
         const previous = await fixtureState();
-        await execute('open');
+        // Loop tests start from a prepared fixture, independently of the Action smoke route.
+        if (mode === 'loop') {
+          await adb('shell', 'am', 'start', '-W', '-n', `${fixture}/.FixtureActivity`, '--es', 'scenario', 'agent-actions');
+        } else {
+          await execute('open');
+        }
         await until(foreground, line => line.includes(fixture), 'Fixture foreground');
         await until(fixtureState, state => !!state && state.scenario === 'agent-actions' &&
           state.now > (previous?.now ?? 0), 'Fresh fixture activity ready');
+        // The activity writes state.json before Android finishes its entrance animation.
+        if (mode === 'loop') await pause(600);
         await capture('01-open');
+        if (mode === 'loop') {
+          const before = await fixtureState();
+          assert.equal(before?.agentClicks, 0);
+          const { runId } = await request<{ runId: string }>('debug/android/agent/start', {});
+          const path = `debug/android/agent/${runId}`;
+          try {
+            const result = await until(
+              () => request<{ stage: string; calls: string; steps: string }>(path),
+              r => !['PREPARING', 'OBSERVING', 'THINKING', 'EXECUTING', 'STOPPING'].includes(r.stage),
+              'Fixture agent terminal state',
+            );
+            report.steps.push(result);
+            await capture('02-loop');
+            assert.equal(result.stage, 'MODEL_FINISHED');
+            assert.equal(result.steps, '1');
+            assert.equal(result.calls, '2');
+            const after = await fixtureState();
+            assert.equal(after?.agentClicks, 1);
+            assert.equal(after.agentLongPresses, 0);
+            assert.equal(after.agentInput, '');
+            assert.equal(after.agentScrollY, 0);
+            assert.ok((await foreground()).includes(fixture));
+          } finally {
+            await request(`${path}/stop`, {});
+          }
+          return;
+        }
         const waited = await execute('wait');
         assert.ok(waited.elapsedMillis >= 550, '600 ms wait did not complete');
         await execute('click');

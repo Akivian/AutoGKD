@@ -14,8 +14,12 @@ import io.ktor.http.isSuccess
 import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -32,6 +36,7 @@ class OpenAiCompatibleClient(
     baseUrl: String,
     private val apiKey: String,
     private val model: String,
+    private val consent: StateFlow<Boolean>,
     private val jsonOutput: Boolean = true,
     private val timeoutMillis: Long = 60_000,
 ) : DecisionModel, Closeable {
@@ -64,7 +69,22 @@ class OpenAiCompatibleClient(
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun request(system: String, user: String): ModelReply {
+    override suspend fun request(system: String, user: String): ModelReply = coroutineScope {
+        val sending = currentCoroutineContext()
+        val watcher = launch {
+            consent.first { !it }
+            sending[kotlinx.coroutines.Job]?.cancel(
+                kotlinx.coroutines.CancellationException("Model consent revoked"),
+            )
+        }
+        try {
+            send(system, user)
+        } finally {
+            watcher.cancel()
+        }
+    }
+
+    private suspend fun send(system: String, user: String): ModelReply {
         val body = buildJsonObject {
             put("model", model)
             if (jsonOutput) putJsonObject("response_format") { put("type", "json_object") }
@@ -81,6 +101,9 @@ class OpenAiCompatibleClient(
         }
         return withTimeoutOrNull(timeoutMillis) {
             try {
+                currentCoroutineContext().ensureActive()
+                if (!consent.value)
+                    throw kotlinx.coroutines.CancellationException("Model consent revoked")
                 val response =
                     client.post(endpoint) {
                         bearerAuth(apiKey)
