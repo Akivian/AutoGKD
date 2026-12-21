@@ -42,8 +42,8 @@ export interface DesktopRequestOptions {
 export function nodes(root: UiNode): UiNode[] {
   return [root, ...root.children.flatMap(nodes)];
 }
-export async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string): Promise<T> {
-  const deadline = Date.now() + 6_000;
+export async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string, timeoutMillis = 6_000): Promise<T> {
+  const deadline = Date.now() + timeoutMillis;
   do {
     const value = await read();
     if (accept(value)) return value;
