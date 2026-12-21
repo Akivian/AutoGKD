@@ -47,9 +47,10 @@ public class AgentAppDiscoveryTest {
         return result;
     }
 
-    /** Only launchable primary-user apps are offered; duplicate labels stay distinct by package. */
+    /** Only launchable primary-user apps other than the host are offered; duplicate labels stay distinct. */
     @Test
     public void offersLaunchableAppsAndKeepsSameLabels() {
+        installLauncher(app.getPackageName());
         installLauncher("org.example.camera2");
         installLauncher("org.example.camera");
         installLauncher("org.example.settings");
@@ -58,6 +59,7 @@ public class AgentAppDiscoveryTest {
         packages.addActivityIfNotPresent(new ComponentName("org.example.service", "ServiceActivity"));
 
         AppInventory inventory = new AppInventory(0, Arrays.asList(
+                info(app.getPackageName(), "AutoGKD", false, 0),
                 info("org.example.settings", "Settings", false, 0),
                 info("org.example.camera2", "Camera", false, 0),
                 info("org.example.camera", "Camera", false, 0),
@@ -71,6 +73,6 @@ public class AgentAppDiscoveryTest {
                         "Camera=org.example.camera",
                         "Camera=org.example.camera2",
                         "Settings=org.example.settings"),
-                describe(AgentAppDiscovery.candidates(inventory, app.getPackageManager())));
+                describe(AgentAppDiscovery.candidates(inventory, app)));
     }
 }

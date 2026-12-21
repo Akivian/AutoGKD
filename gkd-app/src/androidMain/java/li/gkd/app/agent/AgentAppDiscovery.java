@@ -1,5 +1,6 @@
 package li.gkd.app.agent;
 
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 
@@ -30,13 +31,15 @@ public final class AgentAppDiscovery {
 
     /**
      * Primary-user apps that are not hidden and still have a launch entry. Other users'
-     * apps are excluded because startActivity targets the current user.
-     * Same-label apps are all kept, ordered by label and then package.
+     * apps are excluded because startActivity targets the current user. The host app
+     * itself is never a task target. Same-label apps are all kept, ordered by label and then package.
      */
-    public static List<AgentAppCandidate> candidates(AppInventory inventory, PackageManager packageManager) {
+    public static List<AgentAppCandidate> candidates(AppInventory inventory, Context context) {
+        PackageManager packageManager = context.getPackageManager();
         List<AgentAppCandidate> result = new ArrayList<>();
         for (AppInfo info : inventory.getApps()) {
-            if (info.getHidden() || launchIntent(packageManager, info.getId()) == null) {
+            if (info.getHidden() || info.getId().equals(context.getPackageName())
+                    || launchIntent(packageManager, info.getId()) == null) {
                 continue;
             }
             result.add(new AgentAppCandidate(info.getName(), info.getId()));

@@ -127,11 +127,11 @@ Java 动作模型也可直接调用，例如 `AgentAction.input("obs-1", "n3", "
 
 ### 应用发现
 
-`AgentAppDiscovery.candidates(inventory, packageManager)` 从 GKD 应用目录 `AppInfoRepository` 的快照提供设备可启动的候选，只读，不启动应用。不维护热门应用别名表，模型与 UI 均使用准确包名。
+`AgentAppDiscovery.candidates(inventory, context)` 从 GKD 应用目录 `AppInfoRepository` 的快照提供设备可启动的候选，只读，不启动应用。不维护热门应用别名表，模型与 UI 均使用准确包名。
 
 ```kotlin
 val snapshot = AppInfoRepository.snapshot ?: return // 首次查询未完成，不能当作空列表
-val candidates = AgentAppDiscovery.candidates(snapshot.inventory, app.packageManager)
+val candidates = AgentAppDiscovery.candidates(snapshot.inventory, app)
 ```
 
 | 情况 | 处理 |
@@ -141,8 +141,11 @@ val candidates = AgentAppDiscovery.candidates(snapshot.inventory, app.packageMan
 | 无启动入口，或入口组件不属于该包 | 排除，与 `OPEN_APP` 使用同一判定 `launchIntent` |
 | 快照后已卸载 | 查询时重新核对启动入口，排除 |
 | 其他用户空间的应用 | 排除，`startActivity` 只能启动当前用户的应用 |
+| AutoGKD 自身 | 排除，宿主不作为任务目标 |
 
-候选只表示查询时可启动，执行 `OPEN_APP` 时仍重新核对。脱敏样例（UI 与 Harness 对齐字段使用）：
+候选只表示查询时可启动，执行 `OPEN_APP` 时仍重新核对。`launchIntent` 沿用 `getLaunchIntentForPackage`，没有桌面入口时会回退到 `MAIN + INFO` 入口，因此候选可能包含无桌面图标但可启动的系统包。
+
+设备证据（2026-12-22，API 37 隔离 AVD）：`device-agent-action-check` 在启动 Fixture 前读取 Debug 路由 `debug/android/agent-app-candidates`，得到 24 个候选，含 Fixture（“GKD accessibility fixture”），不含 GKD 自身，包名无重复。与 `cmd package query-activities -c LAUNCHER` 对照，桌面入口中只有 GKD 未提供；候选中 `com.google.android.apps.restore`、`com.google.android.accessibility.switchaccess`、`com.android.traceur` 无桌面入口，均仅声明 `MAIN + INFO`，属上述回退。随后九步动作检查全部通过。脱敏样例（UI 与 Harness 对齐字段使用）：
 
 ```json
 [
