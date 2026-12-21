@@ -18,7 +18,7 @@ interface AndroidNodes extends RawTree.Reader<AccessibilityNodeInfo> {
                 password ? null : string(node.getContentDescription()),
                 bounds.left, bounds.top, bounds.right, bounds.bottom,
                 node.isVisibleToUser(), node.isEnabled(), node.isClickable(), node.isEditable(),
-                password, node.isCheckable() ? node.isChecked() : null);
+                password, node.isCheckable() ? node.isChecked() : null, node.isSelected());
     }
 
     private static String string(CharSequence value) {

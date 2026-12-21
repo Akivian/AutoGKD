@@ -13,7 +13,8 @@ public class ObservationSessionTest {
     private static class View {
         final String text;
         final View[] children;
-        boolean click, password, disabled;
+        boolean click, password, disabled, selected, hidden;
+        Boolean checked;
         String desc;
         int window = 4;
 
@@ -44,7 +45,8 @@ public class ObservationSessionTest {
         public RawTree.Node snapshot(View v) {
             reads++;
             return new RawTree.Node("demo.settings", v.window, v.children.length, "View", null,
-                    v.text, v.desc, 0, 0, 40, 40, true, !v.disabled, v.click, false, v.password, null);
+                    v.text, v.desc, 0, 0, 40, 40, !v.hidden, !v.disabled, v.click, false, v.password,
+                    v.checked, v.selected);
         }
 
         public View child(View v, int index) {
@@ -73,6 +75,131 @@ public class ObservationSessionTest {
 
     private UiTreeCompressor.Projection project(View root, int targets) {
         return UiTreeCompressor.compress(RawTree.capture(root, reader, 100), targets, 1000);
+    }
+
+    @Test public void disabledChildDoesNotDisableParentOrSurvivePartialBudget() {
+        View toggle = new View("");
+        toggle.checked = true;
+        toggle.disabled = true;
+        View row = click("", new View("蓝牙"), new View("", toggle));
+        String expected = FULL + "\n[1] click \"蓝牙\"\n  text \"\" checked=true enabled=false";
+        ObservationSession.Result complete = observe(row, 1, expected.length());
+        assertEquals(expected, complete.modelText);
+        UiTreeCompressor.Target target = project(row, 1).targets.get("1");
+        assertEquals("蓝牙", target.self.label);
+        assertNull(target.self.checked);
+        assertTrue(target.self.enabled);
+        assertEquals(1, target.children.size());
+        assertEquals(Boolean.TRUE, target.children.get(0).checked);
+        assertFalse(target.children.get(0).enabled);
+        assertThrows(UnsupportedOperationException.class, target.children::clear);
+        assertSame(row, resolve(complete.observationId, row));
+        ObservationSession.Result cut = observe(row, 1, expected.length() - 1);
+        assertEquals(CUT, cut.modelText);
+        assertTrue(cut.nodeIds.isEmpty());
+        assertNull(resolve(cut.observationId, row));
+        String id = publish(row);
+        toggle.disabled = false;
+        assertNull(resolve(id, row));
+    }
+
+    @Test public void samePreorderDifferentGroupsAndRedundantWrappers() {
+        View sound = new View("声音"), vibration = new View("振动");
+        View on = new View(""), off = new View("");
+        on.checked = true;
+        off.checked = false;
+        View pair = click("", new View("", sound, on), new View("", vibration, off));
+        String expected = FULL + "\n[1] click \"声音 / 振动\""
+                + "\n  group\n    text \"声音\"\n    text \"\" checked=true"
+                + "\n  group\n    text \"振动\"\n    text \"\" checked=false";
+        assertEquals(expected, project(pair, 1).text);
+        View wrapped = click("", new View("", new View("", sound, on), new View("", vibration, off)));
+        assertEquals(expected, project(wrapped, 1).text);
+        pair.children[0] = new View("", new View("", pair.children[0]), new View(""));
+        assertEquals(expected, project(pair, 1).text);
+        View split = click("", new View("", sound, vibration), new View("", on, off));
+        assertEquals(FULL + "\n[1] click \"声音 / 振动\""
+                + "\n  group\n    text \"声音\"\n    text \"振动\""
+                + "\n  group\n    text \"\" checked=true\n    text \"\" checked=false", project(split, 1).text);
+    }
+
+    @Test public void flatDescriptionIsNotRepeatedUnderTheSwitchRow() {
+        View toggle = new View("");
+        toggle.checked = false;
+        View row = click("", new View("蓝牙"), new View("允许附近的设备连接"), toggle);
+        String expected = FULL + "\n[1] click \"蓝牙 / 允许附近的设备连接\"\n  text \"\" checked=false";
+        assertEquals(expected, observe(row, 1, expected.length()).modelText);
+    }
+
+    @Test public void hiddenGroupCannotExportItsOwnStateOrLabel() {
+        View toggle = new View("");
+        toggle.checked = false;
+        View group = new View("hidden", new View("声音"), toggle);
+        group.hidden = group.selected = group.disabled = true;
+        group.checked = true;
+        View row = click("", group, new View("", new View("振动")));
+        assertEquals(FULL + "\n[1] click \"声音 / 振动\"\n  group\n    text \"声音\""
+                + "\n    text \"\" checked=false\n  text \"振动\"", project(row, 1).text);
+    }
+
+    @Test public void nestedControlsRetainTheirOwnStatesAndQualifiedLabels() {
+        View disabled = click("", new View("设备"));
+        disabled.disabled = true;
+        View inner = click("详情");
+        inner.selected = true;
+        View outer = click("蓝牙", disabled, inner);
+        UiTreeCompressor.Projection p = project(outer, 2);
+        assertEquals(FULL + "\n[1] click \"蓝牙\"\ntext \"设备\" enabled=false"
+                + "\n[2] click \"详情\" selected=true", p.text);
+        assertTrue(p.targets.get("1").children.isEmpty());
+        assertTrue(p.targets.get("2").self.selected);
+        UiTreeCompressor.Projection limited = project(groups("连接"), 1);
+        assertEquals(Collections.singleton("1"), limited.targets.keySet());
+        assertEquals("工作 / 连接", limited.targets.get("1").self.label);
+    }
+
+    @Test public void targetsAreImmutableSnapshotsOfTheFinalBudgetedRows() {
+        View toggle = new View("");
+        toggle.checked = false;
+        toggle.disabled = true;
+        View row = click("蓝牙\n\"A\"", toggle);
+        row.selected = true;
+        View root = new View("", row, click("未展示"));
+        ObservationSession.Result frame = observe(root, 1, 500);
+        assertEquals(Collections.singleton("1"), frame.targets.keySet());
+        assertEquals(frame.nodeIds, frame.targets.keySet());
+        ObservationSession.TargetInfo target = frame.targets.get("1");
+        assertEquals(row.text, target.label);
+        assertNull(target.checked);
+        assertTrue(target.selected && target.enabled);
+        assertThrows(UnsupportedOperationException.class, frame.targets::clear);
+        assertThrows(UnsupportedOperationException.class, target.children::clear);
+        toggle.checked = true;
+        assertEquals(Boolean.TRUE, observe(root, 1, 500).targets.get("1").children.get(0).checked);
+        ObservationSession.ChildInfo child = target.children.get(0);
+        assertEquals(1, child.depth);
+        assertEquals("", child.label);
+        assertFalse(child.enabled);
+        assertEquals(Boolean.FALSE, child.checked);
+        assertTrue(observe(root, 1, 50).targets.isEmpty());
+        assertTrue(observe(null, 1, 500).targets.isEmpty());
+        assertEquals("工作 / 连接", observe(groups("连接"), 1, 500).targets.get("1").label);
+    }
+
+    @Test public void groupedChildrenUseRelativeDepthAndExcludeProtectedContent() {
+        View on = new View(""), off = new View(""), secret = new View("secret");
+        on.checked = true;
+        off.checked = false;
+        secret.password = secret.selected = true;
+        View row = click("", new View("", new View("声音"), on), secret, new View("", new View("振动"), off));
+        ObservationSession.TargetInfo info = observe(row, 1, 500).targets.get("1");
+        assertEquals("声音 / 振动", info.label);
+        assertEquals(6, info.children.size());
+        assertNull(info.children.get(0).label);
+        assertEquals(1, info.children.get(3).depth);
+        assertEquals(2, info.children.get(4).depth);
+        assertEquals("振动", info.children.get(4).label);
+        assertEquals(Boolean.FALSE, info.children.get(5).checked);
     }
 
     @Test public void networkUsesCurrentParentOnlyOnce() {
@@ -123,6 +250,19 @@ public class ObservationSessionTest {
         View renamed = groups("连接");
         renamed.children[0] = new View("分组", click("连接"));
         assertNull(resolve(publish(root), renamed));
+    }
+
+    @Test public void disabledControlsCannotQualifyDuplicateChildButtons() {
+        View wifi = click("", click("详情"), new View("无线网络"));
+        View gps = click("定位", click("详情"));
+        wifi.disabled = gps.disabled = true;
+        View root = new View("", wifi, gps);
+        ObservationSession.Result frame = observe(root, 2, 500);
+        assertEquals(FULL + "\ntext \"无线网络\" enabled=false\ntext \"详情\""
+                + "\ntext \"定位\" enabled=false\ntext \"详情\"", frame.modelText);
+        assertTrue(frame.nodeIds.isEmpty());
+        assertTrue(frame.targets.isEmpty());
+        assertNull(resolve(frame.observationId, root));
     }
 
     @Test public void ambiguousAndQualifiedCollisions() {

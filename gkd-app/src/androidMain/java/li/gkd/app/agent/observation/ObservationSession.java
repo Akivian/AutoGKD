@@ -1,7 +1,10 @@
 package li.gkd.app.agent.observation;
 
 import java.util.Collections;
-import java.util.LinkedHashSet;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -9,10 +12,47 @@ import java.util.UUID;
 public final class ObservationSession<N> {
     public enum Failure { NO_SERVICE, NO_ROOT, INCOMPLETE_TREE, INVALID_LIMITS, PAGE_CHANGED }
 
+    /** Preorder detail in the displayed tree. Direct children have depth 1.
+     * A null label denotes a group (ignore its flags), an empty one an unlabeled state. */
+    public static final class ChildInfo {
+        public final int depth;
+        public final String label;
+        public final Boolean checked;
+        public final boolean selected, enabled;
+
+        private ChildInfo(UiTreeCompressor.Detail detail) {
+            depth = detail.depth;
+            label = detail.label;
+            checked = detail.checked;
+            selected = detail.selected;
+            enabled = detail.enabled;
+        }
+    }
+
+    /** Final unescaped label and the target's own flags. Null checked is unknown, not off. */
+    public static final class TargetInfo {
+        public final String label;
+        public final Boolean checked;
+        public final boolean selected, enabled;
+        public final List<ChildInfo> children;
+
+        private TargetInfo(UiTreeCompressor.Target target) {
+            label = target.self.label;
+            checked = target.self.checked;
+            selected = target.self.selected;
+            enabled = target.self.enabled;
+            List<ChildInfo> details = new ArrayList<>(target.children.size());
+            for (UiTreeCompressor.Detail child : target.children) details.add(new ChildInfo(child));
+            children = Collections.unmodifiableList(details);
+        }
+    }
+
     public static final class Result {
         public final Failure failure;
         public final String observationId, packageName, modelText;
         public final Set<String> nodeIds;
+        /** Only numbered targets displayed in this observation. No live nodes or resolver data. */
+        public final Map<String, TargetInfo> targets;
         /** Root bounds in screen pixels. The host must determine the usable swipe area. */
         public final int left, top, right, bottom;
         public final int targetCount;
@@ -22,6 +62,7 @@ public final class ObservationSession<N> {
             this.failure = failure;
             observationId = packageName = modelText = null;
             nodeIds = Collections.emptySet();
+            targets = Collections.emptyMap();
             left = top = right = bottom = 0;
             targetCount = 0;
             truncated = false;
@@ -37,7 +78,10 @@ public final class ObservationSession<N> {
             top = root.top;
             right = root.right;
             bottom = root.bottom;
-            nodeIds = Collections.unmodifiableSet(new LinkedHashSet<>(frame.projection.targets.keySet()));
+            Map<String, TargetInfo> visible = new LinkedHashMap<>();
+            frame.projection.targets.forEach((id, target) -> visible.put(id, new TargetInfo(target)));
+            targets = Collections.unmodifiableMap(visible);
+            nodeIds = targets.keySet();
             targetCount = nodeIds.size();
             truncated = frame.projection.truncated;
         }
