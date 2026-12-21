@@ -98,10 +98,8 @@ public final class AndroidAgentActions {
         if (packageName == null) {
             return AgentActionResult.failure(Code.PACKAGE_NOT_FOUND, "Unknown app alias or package name");
         }
-        Intent intent = context.getPackageManager().getLaunchIntentForPackage(packageName);
-        if (intent == null || intent.getComponent() == null
-                || !packageName.equals(intent.getComponent().getPackageName())
-                || (intent.getPackage() != null && !packageName.equals(intent.getPackage()))) {
+        Intent intent = AgentAppDiscovery.launchIntent(context.getPackageManager(), packageName);
+        if (intent == null) {
             return AgentActionResult.failure(Code.PACKAGE_NOT_FOUND,
                     "App is not installed or has no launch activity");
         }

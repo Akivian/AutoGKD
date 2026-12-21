@@ -27,6 +27,7 @@ Java 是独立业务逻辑的主要实现语言。Android 的协程接口使用 
 | `AgentAction.java` | 不可变动作模型、枚举、工厂方法、参数校验 |
 | `AgentActionResult.java` | 统一结果、失败原因、执行耗时 |
 | `AgentAppPackages.java` | 包名验证和应用别名映射 |
+| `AgentAppDiscovery.java` / `AgentAppCandidate.java` | 从 GKD 应用目录筛选可启动候选，提供与 `OPEN_APP` 共用的启动入口判定 |
 | `AgentNodeResolver.java` | 约定观察模块提供的节点编号解析接口 |
 | `AndroidAgentActions.java` | Android 节点刷新与校验、文本输入、应用启动和坐标范围校验 |
 | `AgentActionExecutor.kt` | 可取消的执行入口、等待和异常转换，支持注入模拟后端 |
@@ -124,6 +125,35 @@ Java 动作模型也可直接调用，例如 `AgentAction.input("obs-1", "n3", "
 
 包名映射默认识别 `settings`、`设置` 与 `com.android.settings`。其他别名可在创建后端时注入，例如 `AgentAppPackages(mapOf("测试应用" to "org.example.test"))`。
 
+### 应用发现
+
+`AgentAppDiscovery.candidates(inventory, packageManager)` 从 GKD 应用目录 `AppInfoRepository` 的快照提供设备可启动的候选，只读，不启动应用。不维护热门应用别名表，模型与 UI 均使用准确包名。
+
+```kotlin
+val snapshot = AppInfoRepository.snapshot ?: return // 首次查询未完成，不能当作空列表
+val candidates = AgentAppDiscovery.candidates(snapshot.inventory, app.packageManager)
+```
+
+| 情况 | 处理 |
+| --- | --- |
+| 同名应用 | 全部保留，按显示名再按包名排序，由 UI 多选、Harness 按范围消歧 |
+| GKD 标记 hidden（系统覆盖层、无界面系统包） | 排除 |
+| 无启动入口，或入口组件不属于该包 | 排除，与 `OPEN_APP` 使用同一判定 `launchIntent` |
+| 快照后已卸载 | 查询时重新核对启动入口，排除 |
+| 其他用户空间的应用 | 排除，`startActivity` 只能启动当前用户的应用 |
+
+候选只表示查询时可启动，执行 `OPEN_APP` 时仍重新核对。脱敏样例（UI 与 Harness 对齐字段使用）：
+
+```json
+[
+  {"label":"Camera","packageName":"org.example.camera"},
+  {"label":"Camera","packageName":"org.example.camera2"},
+  {"label":"设置","packageName":"com.android.settings"}
+]
+```
+
+公开系统页面 Intent 尚未提供，模型不能提交任意 Intent。
+
 滑动时长允许 1–10000 ms，两个端点不同，坐标在实际屏幕内。等待时长允许 0–60000 ms。这些是第一阶段的默认参数，可在联调中根据演示需求调整。
 
 ### 执行结果
@@ -166,6 +196,7 @@ Java 动作模型也可直接调用，例如 `AgentAction.input("obs-1", "n3", "
 
 - `gkd-app/src/androidHostTest/kotlin/li/gkd/app/agent/AgentActionExecutorTest.kt`：合法动作分发、非法输入拦截、失败码保留、异常归一化、等待取消、包名解析和滑动边界。模拟后端通过实际 `AgentActionExecutor` 入口执行。
 - `gkd-app/src/androidHostTest/java/li/gkd/app/agent/AndroidAgentActionsTest.java`：通过 Robolectric 在 Android API 26 和 33 上调用实际 Java 适配类，验证当前观察编号、节点刷新副本、过期及失效节点、Unicode/空字符串输入、启动 Intent 和不存在应用的返回结果。
+- `gkd-app/src/androidHostTest/java/li/gkd/app/agent/AgentAppDiscoveryTest.java`：应用候选的同名保留、排序，以及 hidden、无入口、已卸载和其他用户应用的排除。
 
 本地验证记录（2026-12-20）：
 
