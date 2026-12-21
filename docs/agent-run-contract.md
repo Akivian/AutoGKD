@@ -1,10 +1,24 @@
 # Agent 页面接入契约（开发中）
 
-公共类型见 [AgentRun.kt](../gkd-app/src/commonMain/kotlin/li/gkd/app/agent/AgentRun.kt)。页面依赖 AgentRuns。应用负责持有唯一控制器，页面不得创建控制器或持有 Android 会话。平台获取入口待集成，Desktop 应通过 PlatformResult.Unsupported 表达设备能力不可用。
+公共类型见 [AgentRun.kt](../gkd-app/src/commonMain/kotlin/li/gkd/app/agent/AgentRun.kt) 与 [AgentSettings.kt](../gkd-app/src/commonMain/kotlin/li/gkd/app/agent/AgentSettings.kt)。本次交付共享契约，Android 宿主和平台获取函数随运行实现另交。UI 先按 `PlatformResult<AgentHost>` 注入，缺少宿主时保持 Unsupported。将同一 host.runs 注入页面，页面不得创建控制器或持有 Android 会话。
 
 ## 提交与停止
 
-页面 ViewModel 持有输入草稿。提交 AgentRequest 时提供目标和单一包名，默认 30 步、300 秒。首轮设备联调仅开放 li.gkd.a11y.fixture。密钥不进入请求、快照或事件。
+宿主先调用 `host.load()`。null 表示尚未配置，读取异常单独展示。由用户明确触发 `host.save(settings, apiKey)`，保存时需要完整密钥。Android Keystore 保护本地配置，读取时不向页面返回密钥。只有用户主动选择测试连接时才调用 `host.testConnection()`，这会发出一次可能计费的请求。密钥不进入任务、快照或事件。
+
+页面 ViewModel 持有输入草稿。提交 AgentRequest 时提供 goal、allowedPackages 和 capability，默认 30 步、300 秒。仅允许缩小已保存的应用与能力范围。不要添加手动起始应用选择。AutoGKD 自身不作为任务目标。启动时若前台为宿主且允许 OPEN_APP，单候选直接启动，多候选由模型从允许列表选择，宿主页面不上传。观察模式要求当前前台已获授权。
+
+能力上限为 OBSERVE（WAIT）、INTERACT（增加 CLICK、SWIPE、BACK、OPEN_APP）和 FULL（再增加 INPUT、LONG_PRESS）。实际能力还取决于设备端接入情况。当前 dev 仅有 Fixture 点击入口。UI 不应把待接入动作展示为已支持。
+
+以下是 UI 可直接构造的请求示例，应用范围必须取自已保存授权。Android 前台服务及通知停止属于后续运行实现。
+
+```kotlin
+val request = AgentRequest(
+    goal = "查找明天的日程",
+    allowedPackages = setOf("example.calendar", "example.clock"),
+    capability = AgentCapability.INTERACT,
+)
+```
 
 - Accepted 仅表示受理。以 state 为准，任务可能已经结束。
 - Busy 表示上一次任务仍在运行或清理。Rejected 保留具体原因，原状态不变。MATCH_ENABLED 提示用户手动关闭规则匹配，保留无障碍服务。

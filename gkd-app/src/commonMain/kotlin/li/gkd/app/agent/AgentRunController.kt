@@ -25,6 +25,11 @@ class AgentRunController(
     private var active: Job? = null
 
     override fun start(request: AgentRequest): AgentStart {
+        val frozen =
+            request.copy(
+                allowedPackages =
+                    java.util.Collections.unmodifiableSet(LinkedHashSet(request.allowedPackages)),
+            )
         val id = UUID.randomUUID().toString()
         val job =
             synchronized(lock) {
@@ -32,18 +37,19 @@ class AgentRunController(
                 scope.ensureActive()
                 if (
                     request.goal.isBlank() ||
-                        request.packageName.isBlank() ||
+                        frozen.allowedPackages.isEmpty() ||
+                        frozen.allowedPackages.any { it.isBlank() } ||
                         request.maxSteps < 1 ||
                         request.timeoutMillis < 1
                 )
                     return AgentStart.Rejected(AgentStart.Reason.INVALID_REQUEST)
-                reject(request)?.let {
+                reject(frozen)?.let {
                     return AgentStart.Rejected(it)
                 }
 
                 val start = System.nanoTime()
                 fun elapsed() = (System.nanoTime() - start) / 1_000_000
-                var snapshot = AgentSnapshot(id, request, AgentProgress())
+                var snapshot = AgentSnapshot(id, frozen, AgentProgress())
                 var result = AgentOutcome(AgentEnd.EXECUTION_ERROR)
                 fun publish(progress: AgentProgress) {
                     synchronized(lock) {
@@ -70,7 +76,7 @@ class AgentRunController(
                         result =
                             try {
                                 withTimeoutOrNull(request.timeoutMillis) {
-                                    execute(request, ::publish)
+                                    execute(frozen, ::publish)
                                 } ?: AgentOutcome(AgentEnd.TIMEOUT)
                             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                 throw cancelled

@@ -11,12 +11,25 @@ import { DesktopClient, until } from '../lib/desktop-client.ts';
 import { repositoryRoot } from '../lib/local-paths.ts';
 
 type FixtureState = {
-  scenario: string; agentClicks: number; agentLongPresses: number;
+  scenario: string; probe: string; clickTrace: string; agentClicks: number; agentLongPresses: number;
   agentInput: string; agentScrollY: number; now: number;
 };
 type SmokeResult = { success: boolean; code: string; message: string; elapsedMillis: number };
 
-export async function checkAgentActions(serial: string, output: string) {
+export async function checkAgentActions(serial: string, output: string, mode: 'actions' | 'loop' | 'flash' = 'actions', probe = 'SINGLE') {
+  const live = mode === 'flash';
+  const cases = new Map([
+    ['SINGLE', { clicks: 1, trace: '' }],
+    ['CHOICE', { clicks: 1, trace: 'Blue' }],
+    ['ORDER', { clicks: 2, trace: 'Blue Red' }],
+    ['DONE', { clicks: 0, trace: 'Blue' }],
+    ['MISSING', { clicks: 0, trace: '' }],
+  ]);
+  const expected = cases.get(probe);
+  assert.ok(expected, 'Unknown fixture case');
+  const key = live ? process.env.DEEPSEEK_API_KEY?.trim() : undefined;
+  if (live && !key) throw new Error('DEEPSEEK_API_KEY is required');
+  if (live) delete process.env.DEEPSEEK_API_KEY;
   const folder = resolve(output);
   await mkdir(folder, { recursive: true });
   const adb = withInstallConfirmation(createAdb(serial));
@@ -36,7 +49,7 @@ export async function checkAgentActions(serial: string, output: string) {
     await withAutomationPaused(adb, folder, async () => {
       await installGkdDebug(adb);
       await ensureDeviceTestApp(adb, fixture, resolve(repositoryRoot, 'gkd-a11y-fixture/build/outputs/apk/debug/gkd-a11y-fixture-debug.apk'));
-      await adb('shell', 'am', 'start', '-n', `${pkg}/li.gkd.app.MainActivity`);
+      await adb('shell', 'am', 'start', '-W', '-n', `${pkg}/li.gkd.app.MainActivity`);
       await pause(1000);
       await withExistingDebugConnection(adb, AbortSignal.timeout(180_000), async ({ port, token }) => {
         await enableDebugAccessibility(adb, await readPreferredDebugAccessibility(port, token));
@@ -58,12 +71,71 @@ export async function checkAgentActions(serial: string, output: string) {
           report.steps.push({ evidence: step, state });
           await writeFile(resolve(folder, `${step}.png`), await adb('exec-out', 'screencap', '-p'));
         };
+        // Uptime starts over after an emulator reboot, but state.json survives it.
         const previous = await fixtureState();
-        await execute('open');
+        // Loop tests start from a prepared fixture, independently of the Action smoke route.
+        if (mode !== 'actions') {
+          await adb('shell', 'am', 'start', '-W', '-n', `${fixture}/.FixtureActivity`, '--es', 'scenario', 'agent-actions', '--es', 'probe', probe);
+        } else {
+          await execute('open');
+        }
         await until(foreground, line => line.includes(fixture), 'Fixture foreground');
         await until(fixtureState, state => !!state && state.scenario === 'agent-actions' &&
-          state.now > (previous?.now ?? 0), 'Fresh fixture activity ready');
+          state.now !== previous?.now, 'Fresh fixture activity ready');
+        // The activity writes state.json before Android finishes its entrance animation.
+        if (mode !== 'actions') await pause(600);
         await capture('01-open');
+        if (mode !== 'actions') {
+          const before = await fixtureState();
+          assert.equal(before?.probe, probe, 'Unexpected fixture probe before model handoff');
+          assert.equal(before.agentClicks, 0);
+          if (live) assert.equal(before.clickTrace, probe === 'DONE' ? 'Blue' : '');
+          const handoff = `cache/agent-flash-${probe}`;
+          try {
+            if (key) {
+              assert.ok(adb.withInput);
+              await adb.withInput(Buffer.from(key), 'shell', '-T',
+                `run-as ${pkg} sh -c 'umask 077 && cat > ${handoff}'`);
+            }
+            const { runId } = await request<{ runId: string }>(
+              'debug/android/agent/start' + (live ? `?flash=${probe}` : ''), {});
+            const path = `debug/android/agent/${runId}`;
+            try {
+              const result = await until(
+                () => request<{ stage: string; calls: string; steps: string; model: string; promptTokens: string; completionTokens: string; cachedTokens: string }>(path),
+                r => !['PREPARING', 'OBSERVING', 'THINKING', 'EXECUTING', 'STOPPING'].includes(r.stage),
+                'Fixture agent terminal state', live ? 150_000 : 6_000,
+              );
+              // Peak CNY rates per million tokens. Missing usage cannot be priced.
+              const input = Number(result.promptTokens);
+              const outputTokens = Number(result.completionTokens);
+              const cached = Number(result.cachedTokens);
+              const estimatedPeakCny = live && [input, outputTokens, cached].every(Number.isFinite)
+                ? ((input - cached) * 2 + cached * 0.04 + outputTokens * 8) / 1_000_000 : null;
+              report.steps.push({ probe, ...result, estimatedPeakCny });
+              await capture('02-loop');
+              assert.equal(result.stage, probe === 'MISSING' ? 'MODEL_FAILED' : 'MODEL_FINISHED');
+              assert.equal(Number(result.steps), expected.clicks);
+              if (live) {
+                assert.notEqual(result.model, 'fixture-local');
+                assert.ok(Number(result.calls) >= expected.clicks + 1 && Number(result.calls) <= 10);
+              } else assert.equal(result.calls, '2');
+              const after = await fixtureState();
+              assert.equal(after?.probe, probe, 'Fixture probe changed during run');
+              assert.equal(after.agentClicks, expected.clicks);
+              if (live) assert.equal(after.clickTrace, expected.trace);
+              assert.equal(after.agentLongPresses, 0);
+              assert.equal(after.agentInput, '');
+              assert.equal(after.agentScrollY, 0);
+              assert.ok((await foreground()).includes(fixture));
+            } finally {
+              await request(`${path}/stop`, {});
+            }
+          } finally {
+            if (live) await adb('shell', 'run-as', pkg, 'rm', '-f', handoff);
+          }
+          return;
+        }
         const waited = await execute('wait');
         assert.ok(waited.elapsedMillis >= 550, '600 ms wait did not complete');
         await execute('click');

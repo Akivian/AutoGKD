@@ -5,20 +5,20 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.text.TextWatcher
-import android.text.Editable
 import java.io.File
 import org.json.JSONObject
 
@@ -34,6 +34,8 @@ class FixtureActivity : Activity() {
     private var eventSource: View? = null
     private var scenario: String? = "initial"
     private var agentClicks = 0
+    private var loadedProbe = "SINGLE"
+    private var clickTrace = ""
     private var agentLongPresses = 0
     private var agentInput = ""
     private var agentScrollY = 0
@@ -77,9 +79,11 @@ class FixtureActivity : Activity() {
                 return
             }
         }
-        scenario = intent.getStringExtra("scenario") ?: if (intent.action == Intent.ACTION_MAIN) "agent-actions" else null
+        scenario =
+            intent.getStringExtra("scenario")
+                ?: if (intent.action == Intent.ACTION_MAIN) "agent-actions" else null
         if (scenario == "agent-actions") {
-            showAgentActions()
+            showAgentActions(intent.getStringExtra("probe"))
             return
         }
         children = intent.getIntExtra("children", 4).coerceIn(0, 513)
@@ -158,54 +162,110 @@ class FixtureActivity : Activity() {
         return true
     }
 
-    private fun showAgentActions() {
+    private fun showAgentActions(probe: String?) {
+        loadedProbe =
+            when (probe) {
+                "CHOICE",
+                "ORDER",
+                "DONE",
+                "MISSING" -> probe
+                else -> "SINGLE"
+            }
+        clickTrace = if (loadedProbe == "DONE") "Blue" else ""
         agentClicks = 0
         agentLongPresses = 0
         agentInput = ""
         agentScrollY = 0
-        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val layout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                fitsSystemWindows = true
+            }
         val status = TextView(this).apply { text = "Agent fixture ready" }
         layout.addView(status)
-        layout.addView(Button(this).apply {
-            text = "Click target"
-            contentDescription = "agent-click"
-            setOnClickListener {
-                agentClicks++
-                status.text = "Clicked $agentClicks"
+        if (loadedProbe != "SINGLE") {
+            fun update() {
+                status.text = "Record: " + clickTrace.ifEmpty { "empty" }
                 save()
             }
-        })
-        layout.addView(Button(this).apply {
-            text = "Long press target"
-            contentDescription = "agent-long"
-            setOnLongClickListener {
-                agentLongPresses++
-                status.text = "Long pressed $agentLongPresses"
-                save()
-                true
+            for (label in listOf("Red", "Blue")) {
+                layout.addView(
+                    Button(this).apply {
+                        text = label
+                        setOnClickListener {
+                            agentClicks++
+                            clickTrace = "$clickTrace $label".trim()
+                            update()
+                        }
+                    },
+                )
             }
-        })
-        layout.addView(EditText(this).apply {
-            contentDescription = "agent-input"
-            hint = "Agent text"
-            setSingleLine(true)
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    agentInput = s.toString()
+            setContentView(layout)
+            update()
+            return
+        }
+        layout.addView(
+            Button(this).apply {
+                text = "Click target"
+                contentDescription = "agent-click"
+                setOnClickListener {
+                    agentClicks++
+                    status.text = "Clicked $agentClicks"
                     save()
                 }
-                override fun afterTextChanged(s: Editable?) = Unit
-            })
-        })
+            },
+        )
+        layout.addView(
+            Button(this).apply {
+                text = "Long press target"
+                contentDescription = "agent-long"
+                setOnLongClickListener {
+                    agentLongPresses++
+                    status.text = "Long pressed $agentLongPresses"
+                    save()
+                    true
+                }
+            },
+        )
+        layout.addView(
+            EditText(this).apply {
+                contentDescription = "agent-input"
+                hint = "Agent text"
+                setSingleLine(true)
+                addTextChangedListener(
+                    object : TextWatcher {
+                        override fun beforeTextChanged(
+                            s: CharSequence?,
+                            start: Int,
+                            count: Int,
+                            after: Int,
+                        ) = Unit
+
+                        override fun onTextChanged(
+                            s: CharSequence?,
+                            start: Int,
+                            before: Int,
+                            count: Int,
+                        ) {
+                            agentInput = s.toString()
+                            save()
+                        }
+
+                        override fun afterTextChanged(s: Editable?) = Unit
+                    },
+                )
+            },
+        )
         val scroll = ScrollView(this)
         val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         repeat(40) { index ->
-            rows.addView(TextView(this).apply {
-                text = "Row ${index + 1}"
-                setPadding(16, 30, 16, 30)
-                textSize = 20f
-            })
+            rows.addView(
+                TextView(this).apply {
+                    text = "Row ${index + 1}"
+                    setPadding(16, 30, 16, 30)
+                    textSize = 20f
+                },
+            )
         }
         scroll.addView(rows)
         scroll.setOnScrollChangeListener { _, _, y, _, _ ->
@@ -231,7 +291,9 @@ class FixtureActivity : Activity() {
                 .put("now", SystemClock.uptimeMillis())
                 .apply {
                     if (scenario == "agent-actions") {
+                        put("probe", loadedProbe)
                         put("agentClicks", agentClicks)
+                        put("clickTrace", clickTrace)
                         put("agentLongPresses", agentLongPresses)
                         put("agentInput", agentInput)
                         put("agentScrollY", agentScrollY)

@@ -137,6 +137,9 @@ public class ObservationActionTest {
             Shadows.shadowOf(root).addChild(node("网络", true));
             ObservationSession.Result frame = session.observe(7, root, 10, 1, 100);
             assertEquals("app=demo.settings truncated=false\ntext \"设置\"\n[1] click \"网络\"", frame.modelText);
+            assertEquals(Collections.singleton("1"), frame.targets.keySet());
+            assertEquals("网络", frame.targets.get("1").label);
+            assertTrue(frame.targets.get("1").children.isEmpty());
             assertEquals("网络", resolve(AgentAction.click(frame.observationId, "1"), root).node.getText().toString());
         }
     }
@@ -152,7 +155,25 @@ public class ObservationActionTest {
         secret.setCheckable(true);
         Shadows.shadowOf(row).addChild(secret);
         ObservationSession.Result frame = session.observe(7, row, 10, 1, 100);
-        assertEquals("app=demo.settings truncated=false\n[1] click \"网络\" childChecked=true", frame.modelText);
+        assertEquals("app=demo.settings truncated=false\n[1] click \"网络\"\n  text \"\" checked=true", frame.modelText);
+    }
+
+    @Test public void selectionIsIndependentOfCheckedAndInvalidatesThePublishedFrame() {
+        AccessibilityNodeInfo row = node("蓝牙", true);
+        row.setSelected(true);
+        ObservationSession.Result frame = session.observe(7, row, 10, 1, 100);
+        assertEquals("app=demo.settings truncated=false\n[1] click \"蓝牙\" selected=true", frame.modelText);
+        row.setSelected(false);
+        assertNull(session.resolveCurrent(frame.observationId, "1", row, 7));
+        row.setSelected(true);
+        row.setCheckable(true);
+        row.setChecked(false);
+        row.setEnabled(false);
+        ObservationSession.Result disabled = session.observe(7, row, 10, 1, 120);
+        assertTrue(disabled.nodeIds.isEmpty());
+        assertTrue(disabled.targets.isEmpty());
+        assertEquals("app=demo.settings truncated=false\ntext \"蓝牙\" checked=false selected=true enabled=false",
+                disabled.modelText);
     }
 
     @Test public void excludedTextStillParticipatesInLocalRecheck() {
