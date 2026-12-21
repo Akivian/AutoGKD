@@ -41,7 +41,9 @@ fun Route.agentActionSmokeRoute() {
             }
         }
     }
-    val executor = AgentActionExecutor(AndroidAgentActionBackend(resolver))
+    val executor = AgentActionExecutor(
+        AndroidAgentActionBackend(resolver, expectedForeground = fixturePackage),
+    )
     post("/debug/android/agent-action-smoke/{step}") {
         val step = call.parameters["step"]
         val action = when (step) {

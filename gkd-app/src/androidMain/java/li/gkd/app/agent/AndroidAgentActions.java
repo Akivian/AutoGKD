@@ -66,13 +66,38 @@ public final class AndroidAgentActions {
         if (action.type == AgentAction.Type.INPUT && !node.isEditable()) {
             return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Node is not editable");
         }
-        if (action.type == AgentAction.Type.CLICK && !node.isClickable()) {
-            return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Node is not clickable");
+        if (action.type == AgentAction.Type.CLICK) {
+            if (!node.isClickable() || node.isCheckable() || mapped.isCheckable()
+                    || isToggleClass(node.getClassName())) {
+                return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Not a safe navigation target");
+            }
+            // A clickable Settings row can toggle its child. The current resolver
+            // cannot attest to a separate, navigation-only entry on each ROM.
+            if (TextUtils.equals("com.android.settings", root.getPackageName())) {
+                return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Settings entry is unverified");
+            }
         }
         if (action.type == AgentAction.Type.LONG_PRESS && !node.isLongClickable()) {
             return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Node is not long-clickable");
         }
         return new NodeResolution(node, null);
+    }
+
+    private static boolean isToggleClass(CharSequence name) {
+        String type = String.valueOf(name);
+        return type.endsWith("Switch") || type.endsWith("SwitchCompat")
+                || type.endsWith("ToggleButton") || type.endsWith("CheckBox")
+                || type.endsWith("RadioButton") || type.endsWith("CompoundButton");
+    }
+
+    static AgentActionResult checkForeground(String expectedPackage, AccessibilityNodeInfo root) {
+        if (root == null) {
+            return AgentActionResult.failure(Code.SCREEN_UNAVAILABLE, "Active window root unavailable");
+        }
+        if (TextUtils.isEmpty(expectedPackage) || !TextUtils.equals(expectedPackage, root.getPackageName())) {
+            return AgentActionResult.failure(Code.ACTION_REJECTED, "Expected foreground not confirmed");
+        }
+        return null;
     }
 
     public boolean setText(AccessibilityNodeInfo node, String text) {
@@ -81,13 +106,16 @@ public final class AndroidAgentActions {
         return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments);
     }
 
+    /** Success means startActivity accepted the request. Observe readiness separately. */
     public AgentActionResult openApp(Context context, String appName) {
         String packageName = packages.resolve(appName);
         if (packageName == null) {
             return AgentActionResult.failure(Code.PACKAGE_NOT_FOUND, "Unknown app alias or package name");
         }
         Intent intent = context.getPackageManager().getLaunchIntentForPackage(packageName);
-        if (intent == null) {
+        if (intent == null || intent.getComponent() == null
+                || !packageName.equals(intent.getComponent().getPackageName())
+                || (intent.getPackage() != null && !packageName.equals(intent.getPackage()))) {
             return AgentActionResult.failure(Code.PACKAGE_NOT_FOUND,
                     "App is not installed or has no launch activity");
         }

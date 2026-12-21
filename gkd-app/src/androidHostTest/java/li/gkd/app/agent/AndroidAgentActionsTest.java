@@ -132,6 +132,30 @@ public class AndroidAgentActionsTest {
     }
 
     @Test
+    public void refusesUnverifiedSettingsRowsAndSwitchesWithoutCheckableFlag() {
+        AgentAction click = AgentAction.click("obs-1", "n1");
+        AccessibilityNodeInfo row = node("com.android.settings");
+        row.setClassName("android.widget.LinearLayout");
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions(row), click, row).failure.code);
+        AccessibilityNodeInfo toggle = node(PACKAGE);
+        toggle.setClassName("android.widget.Switch");
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions(toggle), click, toggle).failure.code);
+    }
+
+    @Test
+    public void globalActionsRequireTheExpectedActivePackage() {
+        assertNull(AndroidAgentActions.checkForeground(PACKAGE, node(PACKAGE)));
+        assertEquals(AgentActionResult.Code.SCREEN_UNAVAILABLE,
+                AndroidAgentActions.checkForeground(PACKAGE, null).code);
+        assertEquals(AgentActionResult.Code.ACTION_REJECTED,
+                AndroidAgentActions.checkForeground(null, node(PACKAGE)).code);
+        assertEquals(AgentActionResult.Code.ACTION_REJECTED,
+                AndroidAgentActions.checkForeground(PACKAGE, node(PACKAGE + ".other")).code);
+    }
+
+    @Test
     public void inputUsesSetTextActionIncludingUnicodeAndEmptyText() {
         AccessibilityNodeInfo target = node(PACKAGE);
         ShadowAccessibilityNodeInfo shadow = Shadows.shadowOf(target);
@@ -166,6 +190,13 @@ public class AndroidAgentActionsTest {
         assertNotNull(launched);
         assertEquals(activity, launched.getComponent());
         assertTrue((launched.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0);
+        assertTrue(actions.openApp(app, PACKAGE).isSuccess());
+        assertEquals(activity, Shadows.shadowOf(app).getNextStartedActivity().getComponent());
+        packages.addActivityIfNotPresent(new ComponentName("org.example.hidden", "HiddenActivity"));
+        assertEquals(AgentActionResult.Code.PACKAGE_NOT_FOUND,
+                actions.openApp(app, "org.example.hidden").code);
+        assertEquals(AgentActionResult.Code.PACKAGE_NOT_FOUND,
+                actions.openApp(app, "fixtur").code);
 
         assertEquals(AgentActionResult.Code.PACKAGE_NOT_FOUND,
                 actions.openApp(app, "org.example.missing").code);
