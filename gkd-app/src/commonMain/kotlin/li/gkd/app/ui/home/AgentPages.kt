@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalTime
 import li.gkd.app.agent.*
-import li.gkd.app.platform.PlatformResult
 import li.gkd.app.resources.*
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.ui.MainViewModel
@@ -44,41 +43,6 @@ private fun Heading(
             GkIconButton(icon, action, contentDescription = stringResource(desc))
         }
     }
-}
-
-@Composable
-internal fun AgentHeading(
-    title: String,
-    state: AgentRunState,
-    onStop: (String) -> Unit,
-    idleAction: @Composable () -> Unit,
-) {
-    GkTopAppBar(
-        title = {
-            Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        },
-        actions = {
-            when (state) {
-                is AgentRunState.Running -> {
-                    val displayedId = state.snapshot.runId
-                    key(displayedId) {
-                        OutlinedButton(
-                            onClick = { onStop(displayedId) },
-                            modifier = Modifier.padding(end = 12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        ) { Text(stringResource(Res.string.agent_stop)) }
-                    }
-                }
-                is AgentRunState.Stopping -> Text(
-                    stringResource(Res.string.agent_stopping),
-                    modifier = Modifier.padding(end = 16.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                AgentRunState.Idle, is AgentRunState.Finished -> idleAction()
-            }
-        },
-    )
 }
 
 @Composable
@@ -113,39 +77,6 @@ private fun Options(composer: TaskComposer, dismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(Res.string.agent_cancel)) } },
     )
-}
-
-internal fun feedback(result: PlatformResult<AgentStart>): StringResource? =
-    when (result) {
-        PlatformResult.Unsupported -> Res.string.agent_unsupported
-        is PlatformResult.Success -> when (val outcome = result.value) {
-            AgentStart.Busy -> Res.string.agent_busy
-            is AgentStart.Accepted -> null
-            is AgentStart.Rejected -> when (outcome.reason) {
-                AgentStart.Reason.INVALID_REQUEST -> Res.string.agent_invalid_request
-                AgentStart.Reason.OUT_OF_SCOPE -> Res.string.agent_out_of_scope
-                AgentStart.Reason.MATCH_ENABLED -> Res.string.agent_match_enabled
-                AgentStart.Reason.SERVICE_UNAVAILABLE -> Res.string.agent_service_unavailable
-                AgentStart.Reason.MODEL_UNCONFIGURED -> Res.string.agent_model_unconfigured
-                AgentStart.Reason.CONSENT_REQUIRED -> Res.string.agent_consent_required
-            }
-        }
-    }
-
-internal fun AgentEnd.labelResource(): StringResource = when (this) {
-    AgentEnd.MODEL_FINISHED -> Res.string.run_model_finished
-    AgentEnd.MODEL_FAILED -> Res.string.run_model_failed
-    AgentEnd.STEP_LIMIT -> Res.string.run_step_limit
-    AgentEnd.NO_PROGRESS -> Res.string.run_no_progress
-    AgentEnd.INVALID_DECISION -> Res.string.run_invalid_decision
-    AgentEnd.MODEL_ERROR -> Res.string.run_model_error
-    AgentEnd.OBSERVATION_ERROR -> Res.string.run_observation_error
-    AgentEnd.EXECUTION_ERROR -> Res.string.run_execution_error
-    AgentEnd.OUT_OF_SCOPE -> Res.string.run_out_of_scope
-    AgentEnd.DISPATCH_DENIED -> Res.string.run_dispatch_denied
-    AgentEnd.CANCELLED -> Res.string.run_cancelled
-    AgentEnd.TIMEOUT -> Res.string.run_timeout
-    AgentEnd.MATCH_ENABLED -> Res.string.run_match_enabled
 }
 
 @Composable
@@ -300,7 +231,7 @@ fun assistantPage(vm: HomeViewModel): ScaffoldExt {
                         FilledIconButton(
                             enabled = composer.runs != null && draft.request() != null,
                             colors = IconButtonDefaults.filledIconButtonColors(containerColor = ink),
-                            onClick = { error = feedback(composer.submit()) },
+                            onClick = { error = agentStartFeedback(composer.submit()) },
                         ) { GkIcon(GkIcons.ArrowUpward, contentDescription = stringResource(Res.string.agent_send)) }
                     },
                 )

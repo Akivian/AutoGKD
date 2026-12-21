@@ -25,7 +25,7 @@ data class TaskDraft(
     }
 }
 
-internal fun AgentRequest.editableDraft(): TaskDraft? {
+fun AgentRequest.editableDraft(): TaskDraft? {
     if (packageName != AGENT_FIXTURE || timeoutMillis % 1000L != 0L) return null
     val draft = TaskDraft(goal, maxSteps.toString(), (timeoutMillis / 1000).toString())
     return draft.takeIf { it.request() == this }

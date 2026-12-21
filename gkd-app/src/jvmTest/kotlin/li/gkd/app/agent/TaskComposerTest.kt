@@ -59,11 +59,11 @@ class TaskComposerTest {
         val ends = AgentEnd.entries.map { it.labelResource() }
         assertEquals(ends.size, ends.toSet().size)
         val reasons = AgentStart.Reason.entries.map {
-            assertNotNull(feedback(PlatformResult.Success(AgentStart.Rejected(it))))
+            assertNotNull(agentStartFeedback(PlatformResult.Success(AgentStart.Rejected(it))))
         }
         assertEquals(reasons.size, reasons.toSet().size)
-        assertNotNull(feedback(PlatformResult.Unsupported))
-        assertNotNull(feedback(PlatformResult.Success(AgentStart.Busy)))
+        assertNotNull(agentStartFeedback(PlatformResult.Unsupported))
+        assertNotNull(agentStartFeedback(PlatformResult.Success(AgentStart.Busy)))
     }
 
     @Test
