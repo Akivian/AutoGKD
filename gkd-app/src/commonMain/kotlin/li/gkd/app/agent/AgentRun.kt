@@ -2,12 +2,32 @@ package li.gkd.app.agent
 
 import kotlinx.coroutines.flow.StateFlow
 
+enum class AgentCapability {
+    OBSERVE,
+    INTERACT,
+    FULL,
+}
+
 data class AgentRequest(
     val goal: String,
-    val packageName: String,
+    val allowedPackages: Set<String>,
     val maxSteps: Int = 30,
     val timeoutMillis: Long = 300_000,
-)
+    val capability: AgentCapability = AgentCapability.INTERACT,
+) {
+    // Existing single-app callers (including the UI draft) cannot express a multi-app scope.
+    constructor(
+        goal: String,
+        packageName: String,
+        maxSteps: Int = 30,
+        timeoutMillis: Long = 300_000,
+    ) : this(goal, setOf(packageName), maxSteps, timeoutMillis)
+
+    val packageName: String?
+        get() = allowedPackages.singleOrNull()
+
+    fun copy(packageName: String) = copy(allowedPackages = setOf(packageName))
+}
 
 sealed interface AgentStart {
     data class Accepted(val runId: String) : AgentStart

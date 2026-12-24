@@ -8,6 +8,31 @@ class AgentRunControllerTest {
     private val request = AgentRequest("click", "li.gkd.a11y.fixture")
 
     @Test
+    fun taskMayOnlyNarrowSavedAccess() {
+        val settings = AgentSettings("https://example.org", "model", setOf("a.app", "b.app"))
+        val allowed = AgentRequest("read", setOf("b.app"), capability = AgentCapability.OBSERVE)
+        assertTrue(settings.permits(allowed))
+        assertFalse(settings.permits(allowed.copy(capability = AgentCapability.FULL)))
+        assertFalse(settings.permits(allowed.copy(allowedPackages = setOf("b.app", "c.app"))))
+    }
+
+    @Test
+    fun changingSelectionAfterStartCannotExpandRunningScope() = runBlocking {
+        val selection = mutableSetOf("test.one", "test.two")
+        val runs =
+            AgentRunController(this, { null }) { input, _ ->
+                assertEquals(setOf("test.one", "test.two"), input.allowedPackages)
+                AgentOutcome(AgentEnd.MODEL_FINISHED)
+            }
+        assertIs<AgentStart.Rejected>(runs.start(AgentRequest("test", emptySet())))
+        assertIs<AgentStart.Accepted>(runs.start(AgentRequest("test", selection)))
+        selection.add("other.app")
+        val end = runs.state.first { it is AgentRunState.Finished } as AgentRunState.Finished
+        assertEquals(AgentEnd.MODEL_FINISHED, end.end)
+        assertEquals(setOf("test.one", "test.two"), end.snapshot.request.allowedPackages)
+    }
+
+    @Test
     fun failedExecutionDoesNotCancelOwnerOrPoisonNextRun() = runBlocking {
         val runs =
             AgentRunController(this, { null }) { input, _ ->
