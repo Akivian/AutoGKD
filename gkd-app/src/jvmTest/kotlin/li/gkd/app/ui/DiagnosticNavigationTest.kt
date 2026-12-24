@@ -57,7 +57,7 @@ class DiagnosticNavigationTest {
             navigator.backStack.map { it.route },
         )
         assertSame(previous, navigator.backStack[1])
-        assertEquals(BottomNavItem.Dashboard, navigator.selectedHomeTab)
+        assertEquals(BottomNavItem.Assistant, navigator.selectedHomeTab)
     }
 
     @Test
