@@ -24,7 +24,7 @@ class A11yWindowReadTest {
                 "java.lang.SecurityException: cross-user denied",
                 "java.lang.IllegalStateException: UiAutomation disconnected",
             ),
-            trace.export(session.id).events.mapNotNull { it.operation?.outcome },
+            trace.read(session.id).events.mapNotNull { it.operation?.outcome },
         )
         assertTrue(trace.state.value!!.openOperations.isEmpty())
     }

@@ -57,14 +57,14 @@ private fun TaskLimits(value: TaskDraft, update: (TaskDraft) -> Unit) {
 }
 
 @Composable
-private fun Options(composer: TaskComposer, dismiss: () -> Unit) {
-    var value by remember { mutableStateOf(composer.draft.value) }
+private fun Options(composer: TaskComposer, config: AgentConfiguration, dismiss: () -> Unit) {
+    var value by remember { mutableStateOf(composer.draft.value.withinLimit(config.state.value.settings)) }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(stringResource(Res.string.agent_options)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(Res.string.agent_target))
+                TaskScope(config, value) { value = it }
                 TaskLimits(value) { value = it }
                 Text(stringResource(Res.string.agent_overlay_note), style = MaterialTheme.typography.bodySmall)
             }
@@ -76,30 +76,6 @@ private fun Options(composer: TaskComposer, dismiss: () -> Unit) {
             }) { Text(stringResource(Res.string.agent_done)) }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(Res.string.agent_cancel)) } },
-    )
-}
-
-@Composable
-private fun ModelSettings(dismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text(stringResource(Res.string.agent_config)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                listOf(Res.string.run_provider, Res.string.run_model, Res.string.run_url,
-                    Res.string.run_key, Res.string.run_consent).forEach {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(it), Modifier.weight(1f))
-                        Text(stringResource(Res.string.run_missing), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Row {
-                    TextButton(enabled = false, onClick = {}) { Text(stringResource(Res.string.run_test)) }
-                    TextButton(enabled = false, onClick = {}) { Text(stringResource(Res.string.run_save)) }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(Res.string.agent_done)) } },
     )
 }
 
@@ -164,16 +140,18 @@ fun assistantPage(vm: HomeViewModel): ScaffoldExt {
     var options by remember { mutableStateOf(false) }
     val composer = vm.composer
     var config by remember { mutableStateOf(false) }
-    if (config) ModelSettings { config = false }
-    if (options) Options(composer) { options = false }
+    if (config) ModelSettings(vm.agentConfig) { config = false }
+    if (options) Options(composer, vm.agentConfig) { options = false }
     return ScaffoldExt(
         navItem = BottomNavItem.Assistant,
         topBar = { Heading(composer, stringResource(Res.string.agent_brand), GkIcons.Tune, Res.string.agent_options) { options = true } },
     ) { padding ->
+        val saved by vm.agentConfig.state.collectAsStateWithLifecycle()
         val draft by composer.draft.collectAsStateWithLifecycle()
         val state = composer.runs?.state?.collectAsStateWithLifecycle()?.value ?: AgentRunState.Idle
         val sample = stringResource(Res.string.agent_sample)
-        var error by remember { mutableStateOf<StringResource?>(null) }
+        val lastStart by composer.lastStart.collectAsStateWithLifecycle()
+        val error = lastStart?.let(::agentStartFeedback)
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().padding(horizontal = 20.dp)) {
             val scroll = rememberScrollState()
             LaunchedEffect(state is AgentRunState.Running) { scroll.scrollTo(0) }
@@ -193,14 +171,23 @@ fun assistantPage(vm: HomeViewModel): ScaffoldExt {
                     Text(stringResource(Res.string.agent_goal), style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (draft.goal.isBlank()) {
-                        OutlinedButton(onClick = { composer.edit(draft.copy(goal = sample)); error = null }) {
+                        OutlinedButton(onClick = { composer.edit(draft.copy(goal = sample)) }) {
                             Text(sample)
                             GkIcon(GkIcons.OpenInNew, Modifier.padding(start = 8.dp).size(16.dp), ink, null)
                         }
                     }
-                } else Progress(composer, state) { error = null }
+                } else Progress(composer, state)
             }
             if (state !is AgentRunState.Running && state !is AgentRunState.Stopping) {
+                if (composer.runs != null && (saved.settings?.consent != true)) {
+                    TextButton(onClick = { config = true }) { Text(stringResource(Res.string.agent_config)) }
+                }
+                if (composer.runs != null && draft.goal.isNotBlank() && !composer.permitted(draft, saved.settings)) {
+                    Text(stringResource(Res.string.host_scope_error), style = MaterialTheme.typography.bodySmall)
+                }
+                if (composer.runs != null && AgentCapability.OBSERVE in listOf(draft.level, saved.settings?.capability)) {
+                    Text(stringResource(Res.string.host_read), style = MaterialTheme.typography.bodySmall)
+                }
                 if (composer.runs == null) {
                     Text(stringResource(Res.string.run_unavailable), style = MaterialTheme.typography.bodySmall)
                 }
@@ -219,19 +206,19 @@ fun assistantPage(vm: HomeViewModel): ScaffoldExt {
                         else -> Unit
                     }
                 }
-                TextButton(onClick = { options = true }) { Text(stringResource(Res.string.agent_target)) }
+                TextButton(onClick = { options = true }) { Text(scopeText(draft), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                 OutlinedTextField(
                     value = draft.goal,
-                    onValueChange = { composer.edit(draft.copy(goal = it)); error = null },
+                    onValueChange = { composer.edit(draft.copy(goal = it)) },
                     placeholder = { Text(stringResource(Res.string.agent_input)) },
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     shape = RoundedCornerShape(28.dp),
                     maxLines = 4,
                     trailingIcon = {
                         FilledIconButton(
-                            enabled = composer.runs != null && draft.request() != null,
+                            enabled = draft.level != AgentCapability.OBSERVE && !saved.busy && composer.runs != null && composer.permitted(draft, saved.settings),
                             colors = IconButtonDefaults.filledIconButtonColors(containerColor = ink),
-                            onClick = { error = agentStartFeedback(composer.submit()) },
+                            onClick = { composer.submitDisplayed(draft) },
                         ) { GkIcon(GkIcons.ArrowUpward, contentDescription = stringResource(Res.string.agent_send)) }
                     },
                 )
@@ -291,7 +278,7 @@ fun toolsPage(vm: HomeViewModel): ScaffoldExt {
     val subscriptions by vm.subscriptionsState.collectAsStateWithLifecycle()
     val errors = subscriptions.value?.refreshErrors?.size ?: 0
     var options by remember { mutableStateOf(false) }
-    if (options) ModelSettings { options = false }
+    if (options) ModelSettings(vm.agentConfig) { options = false }
     return ScaffoldExt(
         navItem = BottomNavItem.Tools,
         topBar = { Heading(vm.composer, BottomNavItem.Tools.label, GkIcons.Settings, Res.string.settings_title) { open(BottomNavItem.Preferences) } },
@@ -341,7 +328,7 @@ fun tasksPage(vm: HomeViewModel): ScaffoldExt = ScaffoldExt(
                 title = { Text(stringResource(if (creating) Res.string.agent_create else Res.string.agent_shortcuts)) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Text(stringResource(Res.string.agent_target))
+                        Text(scopeText(task))
                         if (creating) {
                             OutlinedTextField(
                                 task.goal, { editing = task.copy(goal = it) },
@@ -357,7 +344,7 @@ fun tasksPage(vm: HomeViewModel): ScaffoldExt = ScaffoldExt(
                     }
                 },
                 confirmButton = {
-                    TextButton(enabled = task.request() != null, onClick = {
+                    TextButton(enabled = task.valid, onClick = {
                         if (creating) vm.pin(task.copy(goal = task.goal.trim()))
                         else {
                             vm.composer.edit(task)
@@ -385,7 +372,7 @@ fun tasksPage(vm: HomeViewModel): ScaffoldExt = ScaffoldExt(
                         index == createIndex ->
                             Tile(stringResource(Res.string.agent_create), GkIcons.Add, ink, slot, compact = true) {
                                 creating = true
-                                editing = vm.composer.draft.value
+                                editing = vm.composer.draft.value.withinLimit(vm.agentConfig.state.value.settings)
                             }
                         saved.isEmpty() ->
                             Tile(sample, GkIcons.PlayArrow, Color(0xFF009C9C), slot, compact = true) {

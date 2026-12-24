@@ -24,6 +24,13 @@ class TaskLibraryTest {
         reopened.remove(task)
         library.load()
         assertTrue(library.shortcuts.value.isEmpty())
+        files.data = """[{"goal":"old","packages":["a"]}]"""
+        library.load()
+        assertEquals(li.gkd.app.agent.AgentCapability.OBSERVE, library.shortcuts.value.single().level)
+        library.add(task)
+        reopened.load()
+        assertEquals(task, reopened.shortcuts.value.first())
+        assertEquals(li.gkd.app.agent.AgentCapability.OBSERVE, reopened.shortcuts.value.last().level)
         files.data = "{"
         library.add(task)
         assertTrue(library.failed.value)
