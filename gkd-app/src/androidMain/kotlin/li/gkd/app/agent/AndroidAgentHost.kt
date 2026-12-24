@@ -24,15 +24,23 @@ import li.gkd.app.settings.SettingsRepository
 
 @Serializable
 private class Profile(val settings: AgentSettings, val token: String) {
-    fun client() = OpenAiCompatibleClient(
-        settings.baseUrl, token, settings.model, MutableStateFlow(settings.consent), settings.jsonOutput
-    )
+    fun client() =
+        OpenAiCompatibleClient(
+            settings.baseUrl,
+            token,
+            settings.model,
+            MutableStateFlow(settings.consent),
+            settings.jsonOutput,
+        )
 }
 
 // Rotate between two Keystore entries. Never replace the key backing the committed file.
 private object Profiles {
-    private val file get() = AtomicFile(app.noBackupFilesDir.resolve("agent-profile"))
+    private val file
+        get() = AtomicFile(app.noBackupFilesDir.resolve("agent-profile"))
+
     private fun alias(slot: Int) = "autogkd.profile.$slot"
+
     private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     fun read(): Profile? {
@@ -43,18 +51,28 @@ private object Profiles {
         val key = store().getKey(alias(data[0].toInt()), null) as SecretKey
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, data, 1, 12))
-        return Json.decodeFromString<Profile>(cipher.doFinal(data, 13, data.size - 13).decodeToString())
+        return Json.decodeFromString<Profile>(
+            cipher.doFinal(data, 13, data.size - 13).decodeToString(),
+        )
     }
 
     fun write(value: Profile) {
         val record = file
-        val slot = if (record.baseFile.exists() && record.openRead().use { it.read() } == 0) 1 else 0
-        val spec = KeyGenParameterSpec.Builder(
-            alias(slot), KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build()
-        val key = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-            .apply { init(spec) }.generateKey()
+        val slot =
+            if (record.baseFile.exists() && record.openRead().use { it.read() } == 0) 1 else 0
+        val spec =
+            KeyGenParameterSpec.Builder(
+                    alias(slot),
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        val key =
+            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+                .apply { init(spec) }
+                .generateKey()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val data = cipher.doFinal(Json.encodeToString(value).encodeToByteArray())
@@ -81,33 +99,46 @@ object AndroidAgentHost : AgentHost {
     private var admitted: Profile? = null
     override val runs: AgentRuns = AgentRunController(applicationScope(), ::reject, ::runTask)
 
-    override suspend fun load(): AgentSettings? = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val value = Profiles.read()
-            profile = value
-            value?.settings?.let { it.copy(allowedPackages = it.allowedPackages.toSet()) }
+    override suspend fun load(): AgentSettings? =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val value = Profiles.read()
+                profile = value
+                value?.settings?.let { it.copy(allowedPackages = it.allowedPackages.toSet()) }
+            }
         }
-    }
 
-    override suspend fun save(settings: AgentSettings, apiKey: String) = withContext(Dispatchers.IO) {
-        require(app.packageName !in settings.allowedPackages && settings.allowedPackages.none { it.isBlank() })
-        val next = Profile(settings.copy(allowedPackages = settings.allowedPackages.toSet()), apiKey.trim())
-        next.client().close()
-        mutex.withLock {
-            check(runs.state.value !is AgentRunState.Running && runs.state.value !is AgentRunState.Stopping)
-            Profiles.write(next)
-            profile = next
+    override suspend fun save(settings: AgentSettings, apiKey: String) =
+        withContext(Dispatchers.IO) {
+            require(
+                app.packageName !in settings.allowedPackages &&
+                    settings.allowedPackages.none { it.isBlank() },
+            )
+            val next =
+                Profile(
+                    settings.copy(allowedPackages = settings.allowedPackages.toSet()),
+                    apiKey.trim(),
+                )
+            next.client().close()
+            mutex.withLock {
+                check(
+                    runs.state.value !is AgentRunState.Running &&
+                        runs.state.value !is AgentRunState.Stopping,
+                )
+                Profiles.write(next)
+                profile = next
+            }
         }
-    }
 
-    override suspend fun testConnection(): Boolean = withContext(Dispatchers.IO) {
-        val saved = profile ?: return@withContext false
-        if (!saved.settings.consent) return@withContext false
-        saved.client().use {
-            val reply = it.request("Reply with a JSON object.", "Return {\"ok\":true}")
-            reply.error == null && reply.content.isNotBlank()
+    override suspend fun testConnection(): Boolean =
+        withContext(Dispatchers.IO) {
+            val saved = profile ?: return@withContext false
+            if (!saved.settings.consent) return@withContext false
+            saved.client().use {
+                val reply = it.request("Reply with a JSON object.", "Return {\"ok\":true}")
+                reply.error == null && reply.content.isNotBlank()
+            }
         }
-    }
 
     private fun reject(request: AgentRequest): AgentStart.Reason? {
         val saved = profile ?: return AgentStart.Reason.MODEL_UNCONFIGURED
@@ -118,11 +149,17 @@ object AndroidAgentHost : AgentHost {
                 AgentStart.Reason.OUT_OF_SCOPE
             SettingsRepository.settings.value.enableMatch -> AgentStart.Reason.MATCH_ENABLED
             AndroidAutomationSessions.service == null -> AgentStart.Reason.SERVICE_UNAVAILABLE
-            else -> { admitted = saved; null }
+            else -> {
+                admitted = saved
+                null
+            }
         }
     }
 
-    private suspend fun runTask(request: AgentRequest, report: (AgentProgress) -> Unit): AgentOutcome {
+    private suspend fun runTask(
+        request: AgentRequest,
+        report: (AgentProgress) -> Unit,
+    ): AgentOutcome {
         val saved = checkNotNull(admitted)
         admitted = null
         val task = request.deviceTask()
@@ -142,7 +179,10 @@ object AndroidAgentHost : AgentHost {
                             }
                             val progress = RunProgress(report)
                             val entry = session.enter(guarded, progress)
-                            entry ?: AgentRunner(guarded, progress).run(task, session, report).toOutcome()
+                            entry
+                                ?: AgentRunner(guarded, progress)
+                                    .run(task, session, report)
+                                    .toOutcome()
                         }
                     }
                 } finally {
@@ -160,6 +200,8 @@ fun AgentRequest.deviceTask(): AgentTask {
     if (capability >= AgentCapability.INTERACT) {
         actions.addAll(listOf(Type.CLICK, Type.SWIPE, Type.BACK, Type.OPEN_APP))
     }
-    // INPUT and LONG_PRESS await per-target support from Observation.
+    if (capability >= AgentCapability.FULL) {
+        actions.addAll(listOf(Type.INPUT, Type.LONG_PRESS))
+    }
     return AgentTask(goal, allowedPackages, actions, maxSteps, timeoutMillis, 10)
 }

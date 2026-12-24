@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** One session per serial task. Only CLICK targets are advertised. */
+/** One session per serial task. Targets advertise the click, input and long-press actions the node reports. */
 public final class ObservationSession<N> {
     public enum Failure { NO_SERVICE, NO_ROOT, INCOMPLETE_TREE, INVALID_LIMITS, PAGE_CHANGED }
 
@@ -35,12 +35,15 @@ public final class ObservationSession<N> {
         public final Boolean checked;
         public final boolean selected, enabled;
         public final List<ChildInfo> children;
+        /** Comma-separated device actions, for example "click,input". */
+        public final String actions;
 
         private TargetInfo(UiTreeCompressor.Target target) {
             label = target.self.label;
             checked = target.self.checked;
             selected = target.self.selected;
             enabled = target.self.enabled;
+            actions = target.actions;
             List<ChildInfo> details = new ArrayList<>(target.children.size());
             for (UiTreeCompressor.Detail child : target.children) details.add(new ChildInfo(child));
             children = Collections.unmodifiableList(details);

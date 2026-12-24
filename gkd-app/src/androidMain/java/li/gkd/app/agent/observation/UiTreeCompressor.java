@@ -63,7 +63,11 @@ final class UiTreeCompressor {
             sources = Collections.unmodifiableList(row.sources);
             self = row.self;
             children = Collections.unmodifiableList(row.children);
+            actions = row.actions;
         }
+
+        /** Device-reported node actions in display order: click, input, long_press. */
+        final String actions;
     }
 
     static final class Projection {
@@ -84,7 +88,7 @@ final class UiTreeCompressor {
         final List<Detail> children = new ArrayList<>();
         Detail self;
         boolean action, merged;
-        String label, rendered;
+        String label, rendered, actions = "";
 
         Row(int index, boolean action) {
             this.index = index;
@@ -151,7 +155,16 @@ final class UiTreeCompressor {
     }
 
     private static boolean isControlBoundary(RawTree.Node node) {
-        return node.clickable || node.editable || node.password;
+        return node.clickable || node.editable || node.longClickable || node.password;
+    }
+
+    /** Capabilities come from the device node, never from its label. */
+    private static String actionsOf(RawTree.Node node) {
+        StringJoiner actions = new StringJoiner(",");
+        if (node.clickable) actions.add("click");
+        if (node.editable) actions.add("input");
+        if (node.longClickable) actions.add("long_press");
+        return actions.toString();
     }
 
     private static List<Row> rows(RawTree tree) {
@@ -168,11 +181,13 @@ final class UiTreeCompressor {
                 excluded[i] = true;
                 continue;
             }
-            boolean action = n.clickable && n.enabled && n.visible && !n.password
+            boolean capable = n.clickable || n.editable || n.longClickable;
+            boolean action = capable && n.enabled && n.visible && !n.password
                     && n.right > n.left && n.bottom > n.top;
             Row owner = isControlBoundary(n) || entry.parent < 0 ? null : owners[entry.parent];
-            if (action || (n.clickable && !n.enabled && n.visible && !n.password)) {
+            if (action || (capable && !n.enabled && n.visible && !n.password)) {
                 owner = new Row(i, action);
+                owner.actions = actionsOf(n);
                 rows.put(i, owner);
             }
             owners[i] = owner;
@@ -226,7 +241,7 @@ final class UiTreeCompressor {
         long length = header.length() + 5L;
         int count = 0;
         for (Row row : rows) {
-            String prefix = row.action ? "[" + (++count) + "] click " : "text ";
+            String prefix = row.action ? "[" + (++count) + "] " + row.actions + " " : "text ";
             row.rendered = row.render(prefix);
             length += row.rendered.length();
         }

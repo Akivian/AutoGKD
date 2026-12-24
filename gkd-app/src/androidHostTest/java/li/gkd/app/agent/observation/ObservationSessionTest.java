@@ -3,6 +3,7 @@ package li.gkd.app.agent.observation;
 import static org.junit.Assert.*;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.CancellationException;
 import org.junit.Test;
 
@@ -13,7 +14,7 @@ public class ObservationSessionTest {
     private static class View {
         final String text;
         final View[] children;
-        boolean click, password, disabled, selected, hidden;
+        boolean click, password, disabled, selected, hidden, edit, longClick;
         Boolean checked;
         String desc;
         int window = 4;
@@ -45,8 +46,8 @@ public class ObservationSessionTest {
         public RawTree.Node snapshot(View v) {
             reads++;
             return new RawTree.Node("demo.settings", v.window, v.children.length, "View", null,
-                    v.text, v.desc, 0, 0, 40, 40, !v.hidden, !v.disabled, v.click, false, v.password,
-                    v.checked, v.selected);
+                    v.text, v.desc, 0, 0, 40, 40, !v.hidden, !v.disabled, v.click, v.edit, v.password,
+                    v.checked, v.selected, v.longClick);
         }
 
         public View child(View v, int index) {
@@ -427,5 +428,32 @@ public class ObservationSessionTest {
             assertSame(error, assertThrows(RuntimeException.class, () -> publish(root)));
             reader.failure = null;
         }
+    }
+
+    @Test public void editableAndLongPressNodesAreNumberedWithTheirDeviceActions() {
+        View search = new View("搜索框");
+        search.edit = true;
+        View more = new View("更多");
+        more.longClick = true;
+        View both = click("发送");
+        both.longClick = true;
+        View locked = new View("备注");
+        locked.edit = true;
+        locked.disabled = true;
+        View secret = new View("");
+        secret.edit = true;
+        secret.password = true;
+        ObservationSession.Result frame = observe(new View("", search, more, both, locked, secret, click("取消")), 50, 1000);
+        assertNull(frame.failure);
+        assertEquals(FULL + "\n[1] input \"搜索框\"\n[2] long_press \"更多\"\n[3] click,long_press \"发送\""
+                + "\ntext \"备注\" enabled=false\n[4] click \"取消\"", frame.modelText);
+        assertEquals(List.of("1", "2", "3", "4"), List.copyOf(frame.nodeIds));
+        assertEquals("input", frame.targets.get("1").actions);
+        assertEquals("long_press", frame.targets.get("2").actions);
+        assertEquals("click,long_press", frame.targets.get("3").actions);
+        assertEquals("click", frame.targets.get("4").actions);
+        search.edit = false;
+        assertNull(session.resolveCurrent(frame.observationId, "1",
+                new View("", search, more, both, locked, secret, click("取消")), 7));
     }
 }

@@ -45,32 +45,37 @@ fun Route.agentActionSmokeRoute() {
             }
         }
     }
-    val executor = AgentActionExecutor(
-        AndroidAgentActionBackend(resolver, expectedForeground = fixturePackage),
-    )
+    fun executor(expectedForeground: String) =
+        AgentActionExecutor(
+            AndroidAgentActionBackend(resolver, expectedForeground = expectedForeground),
+        )
     post("/debug/android/agent-action-smoke/{step}") {
         val step = call.parameters["step"]
-        val action = when (step) {
-            "open" -> AgentAction.openApp(fixturePackage)
-            "wait" -> AgentAction.waitFor(600)
-            "click" -> AgentAction.click(smokeObservation, "n-click")
-            "long" -> AgentAction.longPress(smokeObservation, "n-long")
-            "input" -> AgentAction.input(smokeObservation, "n-input", "Agent 蓝牙")
-            "stale" -> AgentAction.click("old-observation", "n-click")
-            "reject" -> AgentAction.click(smokeObservation, "n-root")
-            "swipe" -> {
-                val size = ScreenUtils.getSize()
-                AgentAction.swipe(
-                    size.width / 2, size.height * 4 / 5,
-                    size.width / 2, size.height * 2 / 5, 450,
-                )
+        val action =
+            when (step) {
+                "open" -> AgentAction.openApp(fixturePackage)
+                "wait" -> AgentAction.waitFor(600)
+                "click" -> AgentAction.click(smokeObservation, "n-click")
+                "long" -> AgentAction.longPress(smokeObservation, "n-long")
+                "input" -> AgentAction.input(smokeObservation, "n-input", "Agent 蓝牙")
+                "stale" -> AgentAction.click("old-observation", "n-click")
+                "reject" -> AgentAction.click(smokeObservation, "n-root")
+                "swipe" -> {
+                    val size = ScreenUtils.getSize()
+                    AgentAction.swipe(
+                        size.width / 2,
+                        size.height * 4 / 5,
+                        size.width / 2,
+                        size.height * 2 / 5,
+                        450,
+                    )
+                }
+                "back" -> AgentAction.back()
+                else -> {
+                    call.respond(HttpStatusCode.BadRequest, "Unknown fixture action")
+                    return@post
+                }
             }
-            "back" -> AgentAction.back()
-            else -> {
-                call.respond(HttpStatusCode.BadRequest, "Unknown fixture action")
-                return@post
-            }
-        }
         if (step == "swipe" || step == "back") {
             val root = reader.query {
                 reader.read(name = "AgentSmokeRoot") { AndroidAutomationSessions.getRoot() }
@@ -80,8 +85,32 @@ fun Route.agentActionSmokeRoute() {
                 return@post
             }
         }
-        val result = executor.execute(action)
-        call.respond(AgentSmokeResult(result.isSuccess, result.code.name, result.message, result.elapsedMillis))
+        // OPEN_APP starts from whatever window is in front, so it binds that package instead of the
+        // fixture.
+        val bound =
+            if (step == "open") {
+                reader
+                    .query {
+                        reader.read(name = "AgentSmokeRoot") { AndroidAutomationSessions.getRoot() }
+                    }
+                    ?.packageName
+                    ?.toString()
+            } else {
+                fixturePackage
+            }
+        if (bound == null) {
+            call.respond(HttpStatusCode.Conflict, "No active window to bind")
+            return@post
+        }
+        val result = executor(bound).execute(action)
+        call.respond(
+            AgentSmokeResult(
+                result.isSuccess,
+                result.code.name,
+                result.message,
+                result.elapsedMillis,
+            ),
+        )
     }
     get("/debug/android/agent-app-candidates") {
         val snapshot = AppInfoRepository.snapshot
@@ -90,16 +119,19 @@ fun Route.agentActionSmokeRoute() {
             return@get
         }
         call.respond(
-            AgentAppDiscovery.candidates(snapshot.inventory, app)
-                .map { AgentCandidateResult(it.label, it.packageName) },
+            AgentAppDiscovery.candidates(snapshot.inventory, app).map {
+                AgentCandidateResult(it.label, it.packageName)
+            },
         )
     }
 }
 
-@Serializable
-private data class AgentCandidateResult(val label: String, val packageName: String)
+@Serializable private data class AgentCandidateResult(val label: String, val packageName: String)
 
-private fun findFixtureNode(root: AccessibilityNodeInfo, description: String): AccessibilityNodeInfo? {
+private fun findFixtureNode(
+    root: AccessibilityNodeInfo,
+    description: String,
+): AccessibilityNodeInfo? {
     val reader = MatchingRuntime.nodeReader
     val pending = ArrayDeque<AccessibilityNodeInfo>()
     pending.add(root)
