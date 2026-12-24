@@ -71,12 +71,32 @@ export async function checkAgentActions(serial: string, output: string, mode: 'a
           report.steps.push({ evidence: step, state });
           await writeFile(resolve(folder, `${step}.png`), await adb('exec-out', 'screencap', '-p'));
         };
+        // GKD's catalog debounces package changes, so wait for the freshly installed fixture.
+        const checkCandidates = async () => {
+          const candidates = await until(
+            () => request<{ label: string; packageName: string }[]>('debug/android/agent-app-candidates'),
+            list => list.some(app => app.packageName === fixture), 'Fixture listed as an app candidate');
+          const packages = candidates.map(app => app.packageName);
+          const launchers = new Set((await adb('shell', 'cmd', 'package', 'query-activities', '--brief',
+            '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER')).toString()
+            .split(/\r?\n/).map(line => line.trim().split('/')[0]).filter(name => name && !name.includes(' ')));
+          report.steps.push({
+            step: 'candidates', count: candidates.length,
+            fixture: candidates.find(app => app.packageName === fixture),
+            notLauncher: packages.filter(name => !launchers.has(name)),
+            launcherNotOffered: [...launchers].filter(name => !packages.includes(name)),
+          });
+          console.log('candidates', candidates.length);
+          assert.ok(!packages.includes(pkg), 'Host app must not be a candidate');
+          assert.equal(new Set(packages).size, packages.length, 'Duplicate candidate package');
+        };
         // Uptime starts over after an emulator reboot, but state.json survives it.
         const previous = await fixtureState();
         // Loop tests start from a prepared fixture, independently of the Action smoke route.
         if (mode !== 'actions') {
           await adb('shell', 'am', 'start', '-W', '-n', `${fixture}/.FixtureActivity`, '--es', 'scenario', 'agent-actions', '--es', 'probe', probe);
         } else {
+          await checkCandidates();
           await execute('open');
         }
         await until(foreground, line => line.includes(fixture), 'Fixture foreground');
