@@ -15,7 +15,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import li.gkd.app.agent.AgentCapability
 import li.gkd.app.agent.AgentSettings
-import li.gkd.app.app.AppInfoRepository
+import li.gkd.app.platform.PlatformResult
+import li.gkd.app.state.Loadable
 import li.gkd.app.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -38,10 +39,6 @@ private fun ScopePicker(
     limit: AgentSettings?,
     update: (Set<String>, AgentCapability) -> Unit,
 ) {
-    val catalog by AppInfoRepository.state.collectAsStateWithLifecycle()
-    val apps = catalog.snapshot?.visibleApps.orEmpty().filter {
-        it.id != config.ownPackage && (limit == null || it.id in limit.allowedPackages)
-    }
     var picking by remember { mutableStateOf(false) }
     Text(stringResource(Res.string.host_limit), style = MaterialTheme.typography.titleMedium)
     AgentCapability.entries.filter { limit == null || it <= limit.capability }.forEach { option ->
@@ -63,7 +60,12 @@ private fun ScopePicker(
     }
     if (picking) {
         var query by remember { mutableStateOf("") }
-        val matches = apps.filter { it.id.contains(query, true) || it.name.contains(query, true) }
+        val candidates by config.candidates.collectAsStateWithLifecycle(initialValue = Loadable.Loading)
+        val apps = (candidates.value as? PlatformResult.Success)?.value.orEmpty()
+        val matches = apps.filter {
+            it.id != config.ownPackage && (limit == null || it.id in limit.allowedPackages) &&
+                (it.id.contains(query, true) || it.name.contains(query, true))
+        }
         AlertDialog(
             onDismissRequest = { picking = false },
             title = { Text(stringResource(Res.string.host_choose)) },
@@ -73,8 +75,9 @@ private fun ScopePicker(
                         label = { Text(stringResource(Res.string.host_search)) })
                     Text(stringResource(Res.string.host_catalog), style = MaterialTheme.typography.bodySmall)
                     if (matches.isEmpty()) Text(stringResource(when {
-                        catalog.failure != null -> Res.string.host_apps_error
-                        catalog.snapshot == null -> Res.string.host_loading
+                        candidates is Loadable.Failure -> Res.string.host_apps_error
+                        candidates == Loadable.Loading -> Res.string.host_loading
+                        candidates.value == PlatformResult.Unsupported -> Res.string.host_discovery_unsupported
                         else -> Res.string.host_empty
                     }))
                     LazyColumn(Modifier.weight(1f, fill = false)) {

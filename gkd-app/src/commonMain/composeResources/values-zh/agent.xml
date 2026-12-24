@@ -89,7 +89,8 @@
     <string name="host_write">包含基础交互，还允许输入和长按。点击或输入可能修改数据。</string>
     <string name="host_remove">移除 %1$s</string>
     <string name="host_search">搜索名称或包名</string>
-    <string name="host_catalog">来自可见应用列表，能否启动由设备确认。</string>
+    <string name="host_catalog">仅显示当前用户下有启动入口的应用。</string>
+    <string name="host_discovery_unsupported">当前平台不支持查询可启动应用。</string>
     <string name="host_empty">没有匹配的候选应用</string>
     <string name="host_apps_error">应用列表加载失败</string>
     <string name="host_loading">正在加载…</string>

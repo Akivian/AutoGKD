@@ -2,7 +2,12 @@ package li.gkd.app.ui.home
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.withContext
+import li.gkd.app.app.AppInfoRepository
+import li.gkd.app.state.Loadable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import li.gkd.app.agent.AgentHost
@@ -27,6 +32,27 @@ class AgentConfiguration(
     }
     val state: StateFlow<ConfigState>
         field = MutableStateFlow(ConfigState(ConfigStatus.UNAVAILABLE))
+
+    // Collect only while the app picker is visible. A new inventory invalidates older queries.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val candidates = AppInfoRepository.state.transformLatest { catalog ->
+        val inventory = catalog.snapshot?.inventory
+        val result: Loadable<PlatformResult<List<AgentAppOption>>> = when {
+            catalog.failure != null -> Loadable.Failure(catalog.failure)
+            inventory == null -> Loadable.Loading
+            else -> {
+                emit(Loadable.Loading)
+                try {
+                    Loadable.Ready(withContext(Dispatchers.IO) { launchableAgentApps(inventory) })
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Loadable.Failure(error)
+                }
+            }
+        }
+        emit(result)
+    }
 
     init { reload() }
 

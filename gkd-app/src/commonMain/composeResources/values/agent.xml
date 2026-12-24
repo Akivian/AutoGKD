@@ -89,7 +89,8 @@
     <string name="host_write">Includes basic interaction plus typing and long press. Taps and typing may change data.</string>
     <string name="host_remove">Remove %1$s</string>
     <string name="host_search">Search name or package</string>
-    <string name="host_catalog">Visible apps only. Launch support depends on the device.</string>
+    <string name="host_catalog">Only apps with a launch entry in the current profile are listed.</string>
+    <string name="host_discovery_unsupported">App discovery is unavailable on this platform.</string>
     <string name="host_empty">No matching apps</string>
     <string name="host_apps_error">Could not load apps</string>
     <string name="host_loading">Loading…</string>
