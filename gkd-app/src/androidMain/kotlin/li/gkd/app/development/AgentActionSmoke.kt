@@ -4,12 +4,16 @@ import android.view.accessibility.AccessibilityNodeInfo
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import kotlinx.serialization.Serializable
 import li.gkd.app.agent.AgentAction
 import li.gkd.app.agent.AgentActionExecutor
+import li.gkd.app.agent.AgentAppDiscovery
 import li.gkd.app.agent.AgentNodeResolver
 import li.gkd.app.agent.AndroidAgentActionBackend
+import li.gkd.app.app
+import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.matching.AndroidAutomationSessions
 import li.gkd.app.matching.MatchingRuntime
 import li.gkd.app.util.ScreenUtils
@@ -41,7 +45,9 @@ fun Route.agentActionSmokeRoute() {
             }
         }
     }
-    val executor = AgentActionExecutor(AndroidAgentActionBackend(resolver))
+    val executor = AgentActionExecutor(
+        AndroidAgentActionBackend(resolver, expectedForeground = fixturePackage),
+    )
     post("/debug/android/agent-action-smoke/{step}") {
         val step = call.parameters["step"]
         val action = when (step) {
@@ -77,7 +83,21 @@ fun Route.agentActionSmokeRoute() {
         val result = executor.execute(action)
         call.respond(AgentSmokeResult(result.isSuccess, result.code.name, result.message, result.elapsedMillis))
     }
+    get("/debug/android/agent-app-candidates") {
+        val snapshot = AppInfoRepository.snapshot
+        if (snapshot == null) {
+            call.respond(HttpStatusCode.ServiceUnavailable, "App catalog is not loaded")
+            return@get
+        }
+        call.respond(
+            AgentAppDiscovery.candidates(snapshot.inventory, app)
+                .map { AgentCandidateResult(it.label, it.packageName) },
+        )
+    }
 }
+
+@Serializable
+private data class AgentCandidateResult(val label: String, val packageName: String)
 
 private fun findFixtureNode(root: AccessibilityNodeInfo, description: String): AccessibilityNodeInfo? {
     val reader = MatchingRuntime.nodeReader

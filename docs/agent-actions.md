@@ -27,6 +27,7 @@ Java 是独立业务逻辑的主要实现语言。Android 的协程接口使用 
 | `AgentAction.java` | 不可变动作模型、枚举、工厂方法、参数校验 |
 | `AgentActionResult.java` | 统一结果、失败原因、执行耗时 |
 | `AgentAppPackages.java` | 包名验证和应用别名映射 |
+| `AgentAppDiscovery.java` / `AgentAppCandidate.java` | 从 GKD 应用目录筛选可启动候选，提供与 `OPEN_APP` 共用的启动入口判定 |
 | `AgentNodeResolver.java` | 约定观察模块提供的节点编号解析接口 |
 | `AndroidAgentActions.java` | Android 节点刷新与校验、文本输入、应用启动和坐标范围校验 |
 | `AgentActionExecutor.kt` | 可取消的执行入口、等待和异常转换，支持注入模拟后端 |
@@ -69,14 +70,31 @@ flowchart TD
 val resolver = AgentNodeResolver { observationId, nodeId, root ->
     observation.resolveCurrent(observationId, nodeId, root)
 }
-val executor = AgentActionExecutor(AndroidAgentActionBackend(resolver))
+// 每次决策按本帧构造，frame 为 Harness 已核对在授权范围内的观察结果
+val executor = AgentActionExecutor(
+    AndroidAgentActionBackend(resolver, packages, expectedForeground = frame.packageName),
+)
 ```
 
 执行链在 GKD 串行通道中读取当前活动窗口根节点，再把同一个 `root` 传给 `AgentNodeResolver.resolve(observationId, nodeId, root)`。Observation 负责检查观察编号、从当前树重新定位目标、核对路径或其他语义标识，目标无法确认时返回 null。Resolver 处于 `reader.query` 上下文，涉及 Binder 的树遍历应按单次读取使用共享 `reader.read`。
 
 动作执行模块负责刷新已定位节点的副本。刷新通过 GKD 的 `reader.read`，使用已有读取超时和并发资源管理，并对活动窗口、包名、节点属性、可见性、可用性、面积和相应动作能力做最后校验。刷新成功仅表示该节点仍可读取；整页语义一致性和目标重定位属于 Observation。读取超时或资源不足返回 `NODE_READ_UNAVAILABLE` 及 GKD 的具体原因。
 
-点击和长按使用节点级动作。节点不可点击时返回 `NODE_NOT_ACTIONABLE`，系统拒绝动作时返回 `ACTION_REJECTED`。后续坐标点击如有需要，应由核心调度重新观察后显式选择。
+点击和长按使用节点级动作。节点不可点击时返回 `NODE_NOT_ACTIONABLE`，系统拒绝动作时返回 `ACTION_REJECTED`。观察失效后不重放、不按文案重搜、不降级为坐标点击。
+
+### L5 接入条件
+
+Harness 判断任务允许的应用和动作，Action 只复核本次请求的真实目标与执行前提，不按应用包名或控件类别追加业务限制。可点击的系统设置行、开关和可勾选控件按普通 CLICK 处理。
+
+BACK 和 SWIPE 没有目标节点，前台绑定通过构造参数 `expectedForeground` 传入。Harness 每次决策用本帧 `ObservationSession.Result.packageName` 构造一次 backend，跨应用后下一帧自然换成新包名，不在派发时从当前前台反推。构造仅包装 Resolver，无设备读取。未绑定时 BACK/SWIPE 一律拒绝，参数不授予模型任何新动作权限。节点动作由 Observation 的一次性帧绑定包名与窗口。
+
+| 动作 | 派发前与结果 | 独立复核 |
+| --- | --- | --- |
+| OPEN_APP | 仅接受精确包名或配置的别名，启动组件必须属于目标包。无法解析或无启动入口返回 `PACKAGE_NOT_FOUND` | `SUCCESS` 仅表示已提交启动请求。等待新的观察同时确认目标包与页面特征，超时则停止 |
+| CLICK | 当前映射失效返回 `NODE_NOT_FOUND`，刷新失败或窗口、内容变化返回 `STALE_NODE`，不可点击、隐藏、禁用返回 `NODE_NOT_ACTIONABLE` | Fixture 以独立点击计数为准。可点击不等于导航安全，点击后由 Harness 重新观察后态 |
+| BACK / SWIPE | 在串行通道内重读活动根。无根返回 `SCREEN_UNAVAILABLE`，未绑定返回 `ACTION_REJECTED`，包名与本帧不同返回 `FOREGROUND_CHANGED`。服务不可用返回 `SERVICE_UNAVAILABLE`，协程取消继续传播 | 分别检查导航栈和偏移。根读取与系统派发不具备原子性，同包换页仍需 Harness 检查，已派发动作无法撤回 |
+| SWIPE | 两端必须在屏幕和活动根区域内，否则返回 `OUT_OF_BOUNDS`。坐标为绝对像素，向下浏览时由 Harness 指定向上的手势 | 根范围不能区分多个容器。由 Observation 确认可见容器，无法确认则不派发。到底时可能成功但偏移不变，不自动重试 |
+| INPUT | 刷新后仍须可编辑、可用且非密码框。拒绝返回 `NODE_NOT_ACTIONABLE`，刷新失败返回 `STALE_NODE` | 仅用合成文本核对 Fixture 内容。真实输入目标的映射待联调，不记录输入值 |
 
 ### 核心调度调用方式
 
@@ -107,6 +125,38 @@ Java 动作模型也可直接调用，例如 `AgentAction.input("obs-1", "n3", "
 
 包名映射默认识别 `settings`、`设置` 与 `com.android.settings`。其他别名可在创建后端时注入，例如 `AgentAppPackages(mapOf("测试应用" to "org.example.test"))`。
 
+### 应用发现
+
+`AgentAppDiscovery.candidates(inventory, context)` 从 GKD 应用目录 `AppInfoRepository` 的快照提供设备可启动的候选，只读，不启动应用。不维护热门应用别名表，模型与 UI 均使用准确包名。
+
+```kotlin
+val snapshot = AppInfoRepository.snapshot ?: return // 首次查询未完成，不能当作空列表
+val candidates = AgentAppDiscovery.candidates(snapshot.inventory, app)
+```
+
+| 情况 | 处理 |
+| --- | --- |
+| 同名应用 | 全部保留，按显示名再按包名排序，由 UI 多选、Harness 按范围消歧 |
+| GKD 标记 hidden（系统覆盖层、无界面系统包） | 排除 |
+| 无启动入口，或入口组件不属于该包 | 排除，与 `OPEN_APP` 使用同一判定 `launchIntent` |
+| 快照后已卸载 | 查询时重新核对启动入口，排除 |
+| 其他用户空间的应用 | 排除，`startActivity` 只能启动当前用户的应用 |
+| AutoGKD 自身 | 排除，宿主不作为任务目标 |
+
+候选只表示查询时可启动，执行 `OPEN_APP` 时仍重新核对。`launchIntent` 沿用 `getLaunchIntentForPackage`，没有桌面入口时会回退到 `MAIN + INFO` 入口，因此候选可能包含无桌面图标但可启动的系统包。
+
+设备证据（2026-12-22，API 37 隔离 AVD）：`device-agent-action-check` 在启动 Fixture 前读取 Debug 路由 `debug/android/agent-app-candidates`，得到 24 个候选，含 Fixture（“GKD accessibility fixture”），不含 GKD 自身，包名无重复。与 `cmd package query-activities -c LAUNCHER` 对照，桌面入口中只有 GKD 未提供；候选中 `com.google.android.apps.restore`、`com.google.android.accessibility.switchaccess`、`com.android.traceur` 无桌面入口，均仅声明 `MAIN + INFO`，属上述回退。随后九步动作检查全部通过。脱敏样例（UI 与 Harness 对齐字段使用）：
+
+```json
+[
+  {"label":"Camera","packageName":"org.example.camera"},
+  {"label":"Camera","packageName":"org.example.camera2"},
+  {"label":"设置","packageName":"com.android.settings"}
+]
+```
+
+公开系统页面 Intent 尚未提供，模型不能提交任意 Intent。
+
 滑动时长允许 1–10000 ms，两个端点不同，坐标在实际屏幕内。等待时长允许 0–60000 ms。这些是第一阶段的默认参数，可在联调中根据演示需求调整。
 
 ### 执行结果
@@ -132,8 +182,11 @@ Java 动作模型也可直接调用，例如 `AgentAction.input("obs-1", "n3", "
 | OUT_OF_BOUNDS | 滑动/坐标超出范围 |
 | PACKAGE_NOT_FOUND | 未知应用别名、不可见应用或没有启动 Activity |
 | PERMISSION_DENIED | Android 拒绝操作 |
-| ACTION_REJECTED | GKD 或无障碍动作返回失败 |
-| EXECUTION_ERROR | 其他可恢复执行异常 |
+| ACTION_REJECTED | GKD 或无障碍动作返回失败，或全局动作未绑定预期前台 |
+| EXECUTION_ERROR | 其他可恢复执行异常，派发结果未知，需先核对后态 |
+| FOREGROUND_CHANGED | 活动窗口已不属于本帧应用，未派发。不应提示模型换控件重试 |
+
+五类失败按码区分，消费者不依赖 message：目标失效为 `NODE_NOT_FOUND` / `STALE_NODE`，能力不符为 `NODE_NOT_ACTIONABLE`，前台变化为 `FOREGROUND_CHANGED`（节点动作因帧绑定表现为 `NODE_NOT_FOUND`），系统拒绝为 `ACTION_REJECTED` / `PERMISSION_DENIED`，结果未知为 `EXECUTION_ERROR`。
 
 核心调度将输入动作的成功结果转换为 JSON 后，可采用以下格式。
 
@@ -149,6 +202,7 @@ Java 动作模型也可直接调用，例如 `AgentAction.input("obs-1", "n3", "
 
 - `gkd-app/src/androidHostTest/kotlin/li/gkd/app/agent/AgentActionExecutorTest.kt`：合法动作分发、非法输入拦截、失败码保留、异常归一化、等待取消、包名解析和滑动边界。模拟后端通过实际 `AgentActionExecutor` 入口执行。
 - `gkd-app/src/androidHostTest/java/li/gkd/app/agent/AndroidAgentActionsTest.java`：通过 Robolectric 在 Android API 26 和 33 上调用实际 Java 适配类，验证当前观察编号、节点刷新副本、过期及失效节点、Unicode/空字符串输入、启动 Intent 和不存在应用的返回结果。
+- `gkd-app/src/androidHostTest/java/li/gkd/app/agent/AgentAppDiscoveryTest.java`：应用候选的同名保留、排序，以及 hidden、无入口、已卸载和其他用户应用的排除。
 
 本地验证记录（2026-12-20）：
 
@@ -203,6 +257,8 @@ SDK 需要 Android API 37 和 Build-Tools 37.0.0。项目本身的 AIDL 协议�
 | 滑动 | `swipe(540, 1920, 540, 960, 450)` | SUCCESS / 524 ms | ScrollView 的 scrollY 从 0 增加至 1257 px |
 | 返回 | `back()` | SUCCESS / 13 ms | Activity 退出前台，ADB 核对前台应用变化 |
 
+2026-12-22 在同一 AVD 上以 L5 改动重跑 `device-agent-action-check`，9 步与预期一致：启动 31 ms，等待 601 ms，点击、长按计数各 0 → 1，输入框为“Agent 蓝牙”，旧编号 `NODE_NOT_FOUND`，不可点击根 `NODE_NOT_ACTIONABLE`，滑动偏移 0 → 1225 px，返回离开 Fixture。首轮被 System UI 无响应弹窗占据前台，点击在解析阶段返回 `NODE_NOT_FOUND`，未派发；点击弹窗“等待”后原脚本重跑通过。
+
 设备脚本位于 `scripts/desktop/commands/check-agent-actions.ts`，固定测试接口仅在 Debug 认证诊断服务中装配。脚本验证真实 fixture 状态、返回码、耗时和 ADB 前台 Activity，生成 `results.json` 及六张实际屏幕截图，并在结束时恢复自动化、匹配和无障碍设置。
 
 ```powershell
@@ -213,14 +269,7 @@ pnpm app-tools device-agent-action-check --serial emulator-5560 --output .local/
 
 如为新的模拟器，首次打开 GKD 后按需允许通知以启动 Debug 服务。测试 fixture 会保留在本轮测试应用记录中，整轮结束可使用现有 `device-test-apps --operation cleanup` 工具清理。
 
-完整观察与调度联调可继续使用一个无个人数据依赖的设置页场景：
-
-1. 初始化无障碍服务并启用 Agent 运行模式。
-2. 执行 `openApp("设置")`，短暂等待，再观察页面。
-3. 在观察树中查找搜索入口，使用编号点击。
-4. 重新观察输入框，输入“蓝牙”，再观察搜索结果。
-5. 根据新的节点编号点击目标设置项，验证页面，通过返回结束任务。
-6. 附加测试滑动、无效编号、超屏坐标和用户中断。
+联调从 `openApp("设置")` 打开主页，不使用蓝牙子页捷径。由 Harness 重新观察并确认前台和页面，不以固定等待代替检查。仅在隔离设备上验收，Fixture 回归不代表真实设置验收。
 
 各设备的设置界面、应用包可见性、系统后台启动限制可能有差异，实际页面节点编号由 UI 树压缩模块提供，必须在设备联调时记录执行结果。
 

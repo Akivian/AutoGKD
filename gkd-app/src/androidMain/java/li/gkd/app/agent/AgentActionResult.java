@@ -16,7 +16,8 @@ public final class AgentActionResult {
         PACKAGE_NOT_FOUND,
         PERMISSION_DENIED,
         ACTION_REJECTED,
-        EXECUTION_ERROR
+        EXECUTION_ERROR,
+        FOREGROUND_CHANGED
     }
 
     public final Code code;

@@ -23,6 +23,7 @@ import li.gkd.app.util.ScreenUtils
 class AndroidAgentActionBackend(
     nodes: AgentNodeResolver,
     packages: AgentAppPackages = AgentAppPackages(emptyMap()),
+    private val expectedForeground: String? = null,
 ) : AgentActionBackend {
     private val android = AndroidAgentActions(nodes, packages)
 
@@ -35,7 +36,7 @@ class AndroidAgentActionBackend(
                 withContext(Dispatchers.IO) {
                     ensureCurrent()
                     when (action.type) {
-                        AgentAction.Type.BACK -> dispatchBack()
+                        AgentAction.Type.BACK -> dispatchBack(service)
                         AgentAction.Type.OPEN_APP -> android.openApp(app, action.appName)
                         AgentAction.Type.SWIPE -> dispatchSwipe(action, service)
                         AgentAction.Type.CLICK,
@@ -68,6 +69,10 @@ class AndroidAgentActionBackend(
         }
         val root = readRoot(service)
             ?: return failure(Code.SCREEN_UNAVAILABLE, "Active window root unavailable")
+        AndroidAgentActions.checkForeground(expectedForeground, root)?.let { return it }
+        if (!AndroidAgentActions.swipeInsideWindow(action, root)) {
+            return failure(Code.OUT_OF_BOUNDS, "Swipe exceeds active window bounds")
+        }
         val swipe = RawSubscription.SwipeArg(
             absolutePosition(action.startX, action.startY),
             absolutePosition(action.endX, action.endY),
@@ -121,10 +126,13 @@ class AndroidAgentActionBackend(
         return result.asAgentResult()
     }
 
-    private suspend fun MatchWork.dispatchBack(): AgentActionResult =
-        performAction(GkdAction(selector = "", action = "back")) {
+    private suspend fun MatchWork.dispatchBack(service: AndroidAutomationSession): AgentActionResult {
+        AndroidAgentActions.checkForeground(expectedForeground, readRoot(service))?.let { return it }
+        currentCoroutineContext().ensureActive()
+        return performAction(GkdAction(selector = "", action = "back")) {
             ActionResult(action = "back", result = performActionBack())
         }.asAgentResult()
+    }
 
     private suspend fun MatchWork.setText(
         node: AccessibilityNodeInfo,
