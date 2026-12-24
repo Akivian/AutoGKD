@@ -3,11 +3,63 @@ package li.gkd.app.agent
 import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import li.gkd.app.app.AppCatalogSnapshot
+import li.gkd.app.app.AppCatalogState
+import li.gkd.app.model.AppInventory
+import li.gkd.app.state.Loadable
 import li.gkd.app.platform.PlatformResult
 import li.gkd.app.ui.home.*
 
 class AgentConfigurationTest {
     private val settings = AgentSettings("https://example.org", "demo", setOf("a", "b"), consent = true)
+
+    @Test
+    fun defaultsRespectGrantAndNeverUpgradeObservation() {
+        val observe = settings.copy(capability = AgentCapability.OBSERVE)
+        assertEquals(AgentCapability.INTERACT, TaskDraft().withinLimit(settings).level)
+        assertEquals(AgentCapability.OBSERVE, TaskDraft().withinLimit(observe).level)
+        val read = TaskDraft(level = AgentCapability.OBSERVE)
+        assertEquals(read, read.withinLimit(settings))
+    }
+
+    @Test
+    fun failedReadAllowsExplicitReplacement() = runBlocking {
+        val host = Host().apply { failRead = true }
+        val config = AgentConfiguration(PlatformResult.Success(host), "self", this)
+        yield()
+        assertEquals(ConfigStatus.LOAD_ERROR, config.state.value.status)
+        config.save(settings, "")
+        assertNull(host.saved)
+        config.save(settings, "replacement")
+        yield()
+        assertEquals(ConfigStatus.SAVED, config.state.value.status)
+        assertEquals(settings, host.saved)
+    }
+
+    @Test
+    fun catalogRefreshKeepsCandidatesAndSkipsDuplicateInventory() = runBlocking {
+        val failure = IllegalStateException()
+        val ready = AppCatalogState(snapshot = AppCatalogSnapshot(AppInventory(apps = emptyList())))
+        val source = flowOf(
+            AppCatalogState(), AppCatalogState(failure = failure), ready,
+            ready.copy(refreshing = true), ready.copy(failure = failure),
+            AppCatalogState(snapshot = AppCatalogSnapshot(AppInventory(userId = 2, apps = emptyList()))),
+        )
+        var calls = 0
+        val expected = PlatformResult.Success(listOf(AgentAppOption("a", "A")))
+        val results = agentCandidates(source) {
+            calls++
+            if (it.userId == 2) throw failure
+            expected
+        }.toList()
+        assertEquals(2, calls)
+        assertEquals(3, results.size)
+        assertEquals(Loadable.Loading, results.first())
+        assertIs<Loadable.Failure>(results[1])
+        assertEquals(expected, results.last().value)
+    }
 
     private class Host : AgentHost, AgentRuns {
         override val runs: AgentRuns get() = this

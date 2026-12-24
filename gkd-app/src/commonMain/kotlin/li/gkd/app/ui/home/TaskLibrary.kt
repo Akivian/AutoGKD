@@ -8,11 +8,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import li.gkd.app.agent.AgentCapability
 import li.gkd.app.settings.FileSettingsStorage
 import li.gkd.app.settings.SettingsStorage
 import li.gkd.app.storage.appStorage
 
 class TaskLibrary(private val storage: () -> SettingsStorage = { FileSettingsStorage(appStorage().privateStore) }) {
+    private val format = Json { encodeDefaults = true }
     private val lock = Mutex()
     private val filename = "agent-shortcuts.json"
     val shortcuts: StateFlow<List<TaskDraft>>
@@ -34,9 +41,18 @@ class TaskLibrary(private val storage: () -> SettingsStorage = { FileSettingsSto
             lock.withLock {
                 try {
                     val files = storage()
-                    val saved = files.read(filename)?.let { Json.decodeFromString<List<TaskDraft>>(it) }.orEmpty()
+                    val saved = files.read(filename)?.let { raw ->
+                        // Previous versions omitted OBSERVE when encoding default values.
+                        Json.parseToJsonElement(raw).jsonArray.map { entry ->
+                            val fields = entry.jsonObject
+                            val oldDefault = "level" to JsonPrimitive(AgentCapability.OBSERVE.name)
+                            Json.decodeFromJsonElement<TaskDraft>(
+                                if ("level" in fields) fields else JsonObject(fields + oldDefault)
+                            )
+                        }
+                     }.orEmpty()
                     val next = update(saved)
-                    if (next != saved) files.writeAtomically(filename, Json.encodeToString(next))
+                    if (next != saved) files.writeAtomically(filename, format.encodeToString(next))
                     shortcuts.value = next
                     failed.value = false
                 } catch (error: CancellationException) {

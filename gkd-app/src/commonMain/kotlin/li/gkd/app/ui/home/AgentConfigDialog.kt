@@ -104,6 +104,7 @@ private fun ScopePicker(
 fun TaskScope(config: AgentConfiguration, task: TaskDraft, edit: (TaskDraft) -> Unit) {
     val current by config.state.collectAsStateWithLifecycle()
     val limit = current.settings
+    LaunchedEffect(limit?.capability) { if (task != task.withinLimit(limit)) edit(task.withinLimit(limit)) }
     if (limit == null) Text(stringResource(if (current.status == ConfigStatus.UNAVAILABLE) Res.string.run_unavailable else Res.string.host_setup))
     else {
         ScopePicker(config, task.packages, task.level, limit) { ids, level ->
@@ -121,7 +122,8 @@ fun ModelSettings(config: AgentConfiguration, dismiss: () -> Unit) {
     val status = current.status
     var value by remember(saved) { mutableStateOf(saved ?: AgentSettings("", "", emptySet())) }
     var secret by remember { mutableStateOf("") }
-    val editable = !current.busy && status != ConfigStatus.LOAD_ERROR
+    var replacing by remember { mutableStateOf(false) }
+    val editable = !current.busy && (status != ConfigStatus.LOAD_ERROR || replacing)
     val available = editable && status != ConfigStatus.UNAVAILABLE
     AlertDialog(
         onDismissRequest = dismiss,
@@ -141,8 +143,16 @@ fun ModelSettings(config: AgentConfiguration, dismiss: () -> Unit) {
                     ConfigStatus.READY -> if (saved == null) Res.string.host_setup else null
                 }
                 if (message != null) Text(stringResource(message))
-                if (status == ConfigStatus.LOAD_ERROR) TextButton(onClick = config::reload) {
-                    Text(stringResource(Res.string.host_retry))
+                if (status == ConfigStatus.LOAD_ERROR && !replacing) {
+                    TextButton(onClick = config::reload) { Text(stringResource(Res.string.host_retry)) }
+                    TextButton(onClick = {
+                        value = AgentSettings("", "", emptySet())
+                        secret = ""
+                        replacing = true
+                    }) { Text(stringResource(Res.string.host_reset)) }
+                }
+                if (replacing && status != ConfigStatus.SAVED) {
+                    Text(stringResource(Res.string.host_replace_warning))
                 }
                 if (editable) {
                     OutlinedTextField(value.baseUrl, { value = value.copy(baseUrl = it.trim()) },
@@ -176,7 +186,7 @@ fun ModelSettings(config: AgentConfiguration, dismiss: () -> Unit) {
                 value.model.isNotBlank(), onClick = {
                 config.save(value, secret)
                 secret = ""
-            }) { Text(stringResource(Res.string.run_save)) }
+            }) { Text(stringResource(if (replacing && status != ConfigStatus.SAVED) Res.string.host_replace else Res.string.run_save)) }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(Res.string.agent_done)) } },
     )

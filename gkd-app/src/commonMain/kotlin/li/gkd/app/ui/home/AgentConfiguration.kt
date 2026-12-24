@@ -4,7 +4,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.runningFold
+import li.gkd.app.app.AppCatalogState
+import li.gkd.app.model.AppInventory
 import kotlinx.coroutines.withContext
 import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.state.Loadable
@@ -33,25 +39,8 @@ class AgentConfiguration(
     val state: StateFlow<ConfigState>
         field = MutableStateFlow(ConfigState(ConfigStatus.UNAVAILABLE))
 
-    // Collect only while the app picker is visible. A new inventory invalidates older queries.
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val candidates = AppInfoRepository.state.transformLatest { catalog ->
-        val inventory = catalog.snapshot?.inventory
-        val result: Loadable<PlatformResult<List<AgentAppOption>>> = when {
-            catalog.failure != null -> Loadable.Failure(catalog.failure)
-            inventory == null -> Loadable.Loading
-            else -> {
-                emit(Loadable.Loading)
-                try {
-                    Loadable.Ready(withContext(Dispatchers.IO) { launchableAgentApps(inventory) })
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    Loadable.Failure(error)
-                }
-            }
-        }
-        emit(result)
+    val candidates = agentCandidates(AppInfoRepository.state) { inventory ->
+        withContext(Dispatchers.IO) { launchableAgentApps(inventory) }
     }
 
     init { reload() }
@@ -94,3 +83,31 @@ class AgentConfiguration(
         }
     }
 }
+
+private typealias Candidates = Loadable<PlatformResult<List<AgentAppOption>>>
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+fun agentCandidates(
+    catalog: Flow<AppCatalogState>,
+    discover: suspend (AppInventory) -> PlatformResult<List<AgentAppOption>>,
+): Flow<Loadable<PlatformResult<List<AgentAppOption>>>> =
+    catalog.map { state ->
+        val inventory = state.snapshot?.inventory
+        inventory to state.failure.takeIf { inventory == null }
+    }.distinctUntilChanged().mapLatest { (inventory, error) ->
+        when {
+            inventory == null && error != null -> Loadable.Failure(error)
+            inventory == null -> Loadable.Loading
+            else -> try {
+                Loadable.Ready(discover(inventory))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Loadable.Failure(failure)
+            }
+        }
+    }.runningFold<Candidates, Candidates>(
+        Loadable.Loading
+    ) { previous, next ->
+        if (previous is Loadable.Ready && next !is Loadable.Ready) previous else next
+    }.distinctUntilChanged()

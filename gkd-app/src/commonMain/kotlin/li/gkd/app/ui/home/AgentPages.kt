@@ -58,7 +58,7 @@ private fun TaskLimits(value: TaskDraft, update: (TaskDraft) -> Unit) {
 
 @Composable
 private fun Options(composer: TaskComposer, config: AgentConfiguration, dismiss: () -> Unit) {
-    var value by remember { mutableStateOf(composer.draft.value) }
+    var value by remember { mutableStateOf(composer.draft.value.withinLimit(config.state.value.settings)) }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(stringResource(Res.string.agent_options)) },
@@ -185,6 +185,9 @@ fun assistantPage(vm: HomeViewModel): ScaffoldExt {
                 if (composer.runs != null && draft.goal.isNotBlank() && !composer.permitted(draft, saved.settings)) {
                     Text(stringResource(Res.string.host_scope_error), style = MaterialTheme.typography.bodySmall)
                 }
+                if (composer.runs != null && draft.level == AgentCapability.OBSERVE) {
+                    Text(stringResource(Res.string.host_read), style = MaterialTheme.typography.bodySmall)
+                }
                 if (composer.runs == null) {
                     Text(stringResource(Res.string.run_unavailable), style = MaterialTheme.typography.bodySmall)
                 }
@@ -213,7 +216,7 @@ fun assistantPage(vm: HomeViewModel): ScaffoldExt {
                     maxLines = 4,
                     trailingIcon = {
                         FilledIconButton(
-                            enabled = !saved.busy && composer.runs != null && composer.permitted(draft, saved.settings),
+                            enabled = draft.level != AgentCapability.OBSERVE && !saved.busy && composer.runs != null && composer.permitted(draft, saved.settings),
                             colors = IconButtonDefaults.filledIconButtonColors(containerColor = ink),
                             onClick = { composer.submitDisplayed(draft) },
                         ) { GkIcon(GkIcons.ArrowUpward, contentDescription = stringResource(Res.string.agent_send)) }
@@ -369,7 +372,7 @@ fun tasksPage(vm: HomeViewModel): ScaffoldExt = ScaffoldExt(
                         index == createIndex ->
                             Tile(stringResource(Res.string.agent_create), GkIcons.Add, ink, slot, compact = true) {
                                 creating = true
-                                editing = vm.composer.draft.value
+                                editing = vm.composer.draft.value.withinLimit(vm.agentConfig.state.value.settings)
                             }
                         saved.isEmpty() ->
                             Tile(sample, GkIcons.PlayArrow, Color(0xFF009C9C), slot, compact = true) {

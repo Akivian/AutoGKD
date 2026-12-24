@@ -17,8 +17,11 @@ data class TaskDraft(
     val steps: String = "30",
     val seconds: String = "300",
     val packages: Set<String> = emptySet(),
-    val level: AgentCapability = AgentCapability.OBSERVE,
+    val level: AgentCapability = AgentCapability.INTERACT,
 ) {
+    fun withinLimit(settings: AgentSettings?): TaskDraft =
+        if (settings != null && level > settings.capability) copy(level = settings.capability) else this
+
     val validSteps get() = (steps.toIntOrNull() ?: 0) > 0
     val validSeconds get() = (seconds.toLongOrNull() ?: 0L) in 1L..(Long.MAX_VALUE / 1000L)
 
@@ -40,7 +43,7 @@ fun AgentRequest.editableDraft(): TaskDraft? {
 class TaskComposer(capability: PlatformResult<AgentRuns>,
     private val authorization: () -> AgentSettings?,) {
     val draft: StateFlow<TaskDraft>
-        field = MutableStateFlow(TaskDraft())
+        field = MutableStateFlow(TaskDraft().withinLimit(authorization()))
 
     val lastStart: StateFlow<PlatformResult<AgentStart>?>
         field = MutableStateFlow(null)
