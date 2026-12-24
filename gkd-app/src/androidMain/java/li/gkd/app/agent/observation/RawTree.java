@@ -16,7 +16,7 @@ final class RawTree {
     static final class Node {
         final String app, type, id, text, desc;
         final int window, children, left, top, right, bottom;
-        final boolean visible, enabled, clickable, editable, password, selected;
+        final boolean visible, enabled, clickable, editable, password, selected, longClickable;
         final Boolean checked;
 
         Node(String app, int window, int children, String type, String id, String text, String desc,
@@ -29,6 +29,14 @@ final class RawTree {
         Node(String app, int window, int children, String type, String id, String text, String desc,
              int left, int top, int right, int bottom, boolean visible, boolean enabled,
              boolean clickable, boolean editable, boolean password, Boolean checked, boolean selected) {
+            this(app, window, children, type, id, text, desc, left, top, right, bottom,
+                    visible, enabled, clickable, editable, password, checked, selected, false);
+        }
+
+        Node(String app, int window, int children, String type, String id, String text, String desc,
+             int left, int top, int right, int bottom, boolean visible, boolean enabled,
+             boolean clickable, boolean editable, boolean password, Boolean checked, boolean selected,
+             boolean longClickable) {
             this.app = app;
             this.window = window;
             this.children = children;
@@ -47,6 +55,7 @@ final class RawTree {
             this.password = password;
             this.checked = checked;
             this.selected = selected;
+            this.longClickable = longClickable;
         }
 
         boolean same(Node n) {
@@ -56,6 +65,7 @@ final class RawTree {
                     && left == n.left && top == n.top && right == n.right && bottom == n.bottom
                     && visible == n.visible && enabled == n.enabled && clickable == n.clickable
                     && editable == n.editable && password == n.password && selected == n.selected
+                    && longClickable == n.longClickable
                     && Objects.equals(checked, n.checked);
         }
     }

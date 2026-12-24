@@ -9,7 +9,7 @@ import li.gkd.app.ui.MainViewModel
 @Composable
 fun HomePage() {
     val navigator = MainViewModel.requireCurrent().navigator
-    val vm = viewModel { HomeViewModel() }
+    val vm = viewModel { HomeViewModel(agentHost()) }
     DisposableEffect(vm, navigator) {
         navigator.bindHomeState(vm.homeState)
         onDispose { navigator.unbindHomeState(vm.homeState) }

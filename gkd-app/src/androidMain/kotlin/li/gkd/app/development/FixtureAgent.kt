@@ -14,11 +14,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import li.gkd.app.agent.*
 import li.gkd.app.agent.harness.*
-import li.gkd.app.agent.harness.AndroidAgentSession.Companion.FIXTURE
 import li.gkd.app.app
 import li.gkd.app.app.applicationScope
 import li.gkd.app.matching.AndroidAutomationSessions
 import li.gkd.app.settings.SettingsRepository
+
+private const val FIXTURE = "li.gkd.a11y.fixture"
 
 /** Exercise the actual prompt, parser, resolver and executor. Never replay a click. */
 class FixtureDecisionModel : DecisionModel {
@@ -130,7 +131,13 @@ private val fixtureRuns by lazy {
                             if (test == null || test == FlashCase.SINGLE) setOf("Click target")
                             else setOf("Red", "Blue")
                         withFixtureModel(test) { model ->
-                            AndroidAgentSession(task, labels).use { session ->
+                            AndroidAgentSession(task) { screen, action ->
+                                screen.tree.lineSequence().any { line ->
+                                    labels.any { label ->
+                                        line.equals("[${action.nodeId}] click \"$label\"", ignoreCase = true)
+                                    }
+                                }
+                            }.use { session ->
                                 AgentRunner(model).run(task, session, report).toOutcome()
                             }
                         }
