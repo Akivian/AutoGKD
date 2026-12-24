@@ -63,8 +63,9 @@ public final class AndroidAgentActions {
             return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE,
                     "Node is hidden, disabled or has empty bounds");
         }
-        if (action.type == AgentAction.Type.INPUT && !node.isEditable()) {
-            return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Node is not editable");
+        if (action.type == AgentAction.Type.INPUT
+                && (!node.isEditable() || node.isPassword() || mapped.isPassword())) {
+            return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Not a plain editable field");
         }
         if (action.type == AgentAction.Type.CLICK && !node.isClickable()) {
             return NodeResolution.failed(Code.NODE_NOT_ACTIONABLE, "Node is not clickable");
@@ -75,19 +76,32 @@ public final class AndroidAgentActions {
         return new NodeResolution(node, null);
     }
 
+    static AgentActionResult checkForeground(String expectedPackage, AccessibilityNodeInfo root) {
+        if (root == null) {
+            return AgentActionResult.failure(Code.SCREEN_UNAVAILABLE, "Active window root unavailable");
+        }
+        if (TextUtils.isEmpty(expectedPackage) || !TextUtils.equals(expectedPackage, root.getPackageName())) {
+            return AgentActionResult.failure(Code.ACTION_REJECTED, "Expected foreground not confirmed");
+        }
+        return null;
+    }
+
     public boolean setText(AccessibilityNodeInfo node, String text) {
         Bundle arguments = new Bundle();
         arguments.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
         return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments);
     }
 
+    /** Success means startActivity accepted the request. Observe readiness separately. */
     public AgentActionResult openApp(Context context, String appName) {
         String packageName = packages.resolve(appName);
         if (packageName == null) {
             return AgentActionResult.failure(Code.PACKAGE_NOT_FOUND, "Unknown app alias or package name");
         }
         Intent intent = context.getPackageManager().getLaunchIntentForPackage(packageName);
-        if (intent == null) {
+        if (intent == null || intent.getComponent() == null
+                || !packageName.equals(intent.getComponent().getPackageName())
+                || (intent.getPackage() != null && !packageName.equals(intent.getPackage()))) {
             return AgentActionResult.failure(Code.PACKAGE_NOT_FOUND,
                     "App is not installed or has no launch activity");
         }
@@ -97,6 +111,13 @@ public final class AndroidAgentActions {
         } catch (ActivityNotFoundException error) {
             return AgentActionResult.failure(Code.PACKAGE_NOT_FOUND, "Launch activity is unavailable");
         }
+    }
+
+    static boolean swipeInsideWindow(AgentAction action, AccessibilityNodeInfo root) {
+        Rect bounds = new Rect();
+        root.getBoundsInScreen(bounds);
+        return bounds.contains(action.startX, action.startY)
+                && bounds.contains(action.endX, action.endY);
     }
 
     public static boolean swipeInsideScreen(AgentAction action, int width, int height) {

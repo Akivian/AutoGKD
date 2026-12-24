@@ -131,6 +131,76 @@ public class AndroidAgentActionsTest {
                 resolve(actions, AgentAction.longPress("obs-1", "n1"), root).failure.code);
     }
 
+    /** Harness owns app and action scope. Package or widget class alone must not block a valid click. */
+    @Test
+    public void clickableSettingsRowsAndTogglesAreNotRefusedByPackageOrClass() {
+        AgentAction click = AgentAction.click("obs-1", "n1");
+        AccessibilityNodeInfo row = node("com.android.settings");
+        row.setClassName("android.widget.LinearLayout");
+        assertNull(resolve(actions(row), click, row).failure);
+        AccessibilityNodeInfo toggle = node(PACKAGE);
+        toggle.setClassName("android.widget.Switch");
+        toggle.setCheckable(true);
+        assertNull(resolve(actions(toggle), click, toggle).failure);
+
+        toggle.setClickable(false);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions(toggle), click, toggle).failure.code);
+        toggle.setClickable(true);
+        toggle.setEnabled(false);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions(toggle), click, toggle).failure.code);
+        toggle.setEnabled(true);
+        assertEquals(AgentActionResult.Code.STALE_NODE,
+                actions(toggle).resolveNode(click, toggle, copy -> false).failure.code);
+    }
+
+    @Test
+    public void globalActionsRequireTheExpectedActivePackage() {
+        assertNull(AndroidAgentActions.checkForeground(PACKAGE, node(PACKAGE)));
+        assertEquals(AgentActionResult.Code.SCREEN_UNAVAILABLE,
+                AndroidAgentActions.checkForeground(PACKAGE, null).code);
+        assertEquals(AgentActionResult.Code.ACTION_REJECTED,
+                AndroidAgentActions.checkForeground(null, node(PACKAGE)).code);
+        assertEquals(AgentActionResult.Code.ACTION_REJECTED,
+                AndroidAgentActions.checkForeground(PACKAGE, node(PACKAGE + ".other")).code);
+    }
+
+    @Test
+    public void inputRefusesDisabledPasswordAndStaleFields() {
+        AccessibilityNodeInfo target = node(PACKAGE);
+        AndroidAgentActions actions = actions(target);
+        AgentAction input = AgentAction.input("obs-1", "n1", "synthetic");
+        target.setEnabled(false);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions, input, target).failure.code);
+        target.setEnabled(true);
+        target.setPassword(true);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                resolve(actions, input, target).failure.code);
+        target.setPassword(false);
+        assertEquals(AgentActionResult.Code.STALE_NODE,
+                actions.resolveNode(input, target, copy -> false).failure.code);
+        assertEquals(AgentActionResult.Code.NODE_NOT_ACTIONABLE,
+                actions.resolveNode(input, target, copy -> {
+                    copy.setPassword(true);
+                    return true;
+                }).failure.code);
+    }
+
+    @Test
+    public void absoluteSwipeMustStayWithinTheSelectedBounds() {
+        AccessibilityNodeInfo root = node(PACKAGE);
+        AgentAction up = AgentAction.swipe(80, 90, 80, 20, 450);
+        assertTrue(AndroidAgentActions.swipeInsideWindow(up, root));
+        root.setBoundsInScreen(new Rect(50, 20, 100, 90));
+        assertFalse(AndroidAgentActions.swipeInsideWindow(up, root));
+        root.setBoundsInScreen(new Rect(50, 21, 100, 100));
+        assertFalse(AndroidAgentActions.swipeInsideWindow(up, root));
+        root.setBoundsInScreen(new Rect());
+        assertFalse(AndroidAgentActions.swipeInsideWindow(up, root));
+    }
+
     @Test
     public void inputUsesSetTextActionIncludingUnicodeAndEmptyText() {
         AccessibilityNodeInfo target = node(PACKAGE);
@@ -166,6 +236,13 @@ public class AndroidAgentActionsTest {
         assertNotNull(launched);
         assertEquals(activity, launched.getComponent());
         assertTrue((launched.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0);
+        assertTrue(actions.openApp(app, PACKAGE).isSuccess());
+        assertEquals(activity, Shadows.shadowOf(app).getNextStartedActivity().getComponent());
+        packages.addActivityIfNotPresent(new ComponentName("org.example.hidden", "HiddenActivity"));
+        assertEquals(AgentActionResult.Code.PACKAGE_NOT_FOUND,
+                actions.openApp(app, "org.example.hidden").code);
+        assertEquals(AgentActionResult.Code.PACKAGE_NOT_FOUND,
+                actions.openApp(app, "fixtur").code);
 
         assertEquals(AgentActionResult.Code.PACKAGE_NOT_FOUND,
                 actions.openApp(app, "org.example.missing").code);
