@@ -53,14 +53,16 @@ class ModelReply(
 /**
  * The caller owns the job and task deadline. No detached work or cancellation-to-error conversion.
  */
-class AgentRunner(private val model: DecisionModel) {
+class AgentRunner(private val model: DecisionModel, private val initialProgress: RunProgress?) {
+    constructor(model: DecisionModel) : this(model, null)
+
     suspend fun run(
         task: AgentTask,
         session: HarnessSession,
         report: (AgentProgress) -> Unit = {},
     ): AgentRunResult {
         val history = ExecutionHistory()
-        val progress = RunProgress(report)
+        val progress = initialProgress ?: RunProgress(report)
         while (true) {
             currentCoroutineContext().ensureActive()
             progress.emit(AgentPhase.OBSERVING)
@@ -153,6 +155,7 @@ class AgentRunner(private val model: DecisionModel) {
                     history.record(screen, decision, result)
                     when (result.code) {
                         AgentActionResult.Code.SERVICE_UNAVAILABLE,
+                        AgentActionResult.Code.FOREGROUND_CHANGED,
                         AgentActionResult.Code.PERMISSION_DENIED,
                         AgentActionResult.Code.INVALID_ARGUMENT,
                         AgentActionResult.Code.SCREEN_UNAVAILABLE ->

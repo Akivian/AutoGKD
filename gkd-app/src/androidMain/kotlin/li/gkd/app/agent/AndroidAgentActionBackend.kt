@@ -37,7 +37,13 @@ class AndroidAgentActionBackend(
                     ensureCurrent()
                     when (action.type) {
                         AgentAction.Type.BACK -> dispatchBack(service)
-                        AgentAction.Type.OPEN_APP -> android.openApp(app, action.appName)
+                        AgentAction.Type.OPEN_APP -> {
+                            val failure = expectedForeground?.let {
+                                AndroidAgentActions.checkForeground(it, readRoot(service))
+                            }
+                            currentCoroutineContext().ensureActive()
+                            failure ?: android.openApp(app, action.appName)
+                        }
                         AgentAction.Type.SWIPE -> dispatchSwipe(action, service)
                         AgentAction.Type.CLICK,
                         AgentAction.Type.LONG_PRESS,

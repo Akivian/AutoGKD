@@ -71,7 +71,7 @@ final class ExecutionHistory {
                 return "Select a fresh target from this screen only.";
             case NODE_NOT_ACTIONABLE:
             case ACTION_REJECTED:
-                return "Choose a different actionable control or scroll to reveal one.";
+                return "Action refused. Do not bypass the refusal.";
             case PACKAGE_NOT_FOUND:
                 return "Check the allowed packages or explain why the app is unavailable.";
             case BUSY:
