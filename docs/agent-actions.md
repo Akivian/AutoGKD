@@ -91,7 +91,7 @@ BACK 和 SWIPE 没有目标节点，前台绑定通过构造参数 `expectedFore
 | --- | --- | --- |
 | OPEN_APP | 仅接受精确包名或配置的别名，启动组件必须属于目标包。无法解析或无启动入口返回 `PACKAGE_NOT_FOUND` | `SUCCESS` 仅表示已提交启动请求。等待新的观察同时确认目标包与页面特征，超时则停止 |
 | CLICK | 当前映射失效返回 `NODE_NOT_FOUND`，刷新失败或窗口、内容变化返回 `STALE_NODE`，不可点击、隐藏、禁用返回 `NODE_NOT_ACTIONABLE` | Fixture 以独立点击计数为准。可点击不等于导航安全，点击后由 Harness 重新观察后态 |
-| BACK / SWIPE | 在串行通道内重读活动根。无根返回 `SCREEN_UNAVAILABLE`，未绑定或包名变化返回 `ACTION_REJECTED`。服务不可用返回 `SERVICE_UNAVAILABLE`，协程取消继续传播 | 分别检查导航栈和偏移。根读取与系统派发不具备原子性，同包换页仍需 Harness 检查，已派发动作无法撤回 |
+| BACK / SWIPE | 在串行通道内重读活动根。无根返回 `SCREEN_UNAVAILABLE`，未绑定返回 `ACTION_REJECTED`，包名与本帧不同返回 `FOREGROUND_CHANGED`。服务不可用返回 `SERVICE_UNAVAILABLE`，协程取消继续传播 | 分别检查导航栈和偏移。根读取与系统派发不具备原子性，同包换页仍需 Harness 检查，已派发动作无法撤回 |
 | SWIPE | 两端必须在屏幕和活动根区域内，否则返回 `OUT_OF_BOUNDS`。坐标为绝对像素，向下浏览时由 Harness 指定向上的手势 | 根范围不能区分多个容器。由 Observation 确认可见容器，无法确认则不派发。到底时可能成功但偏移不变，不自动重试 |
 | INPUT | 刷新后仍须可编辑、可用且非密码框。拒绝返回 `NODE_NOT_ACTIONABLE`，刷新失败返回 `STALE_NODE` | 仅用合成文本核对 Fixture 内容。真实输入目标的映射待联调，不记录输入值 |
 
@@ -149,8 +149,11 @@ Java 动作模型也可直接调用，例如 `AgentAction.input("obs-1", "n3", "
 | OUT_OF_BOUNDS | 滑动/坐标超出范围 |
 | PACKAGE_NOT_FOUND | 未知应用别名、不可见应用或没有启动 Activity |
 | PERMISSION_DENIED | Android 拒绝操作 |
-| ACTION_REJECTED | GKD 或无障碍动作返回失败 |
-| EXECUTION_ERROR | 其他可恢复执行异常 |
+| ACTION_REJECTED | GKD 或无障碍动作返回失败，或全局动作未绑定预期前台 |
+| EXECUTION_ERROR | 其他可恢复执行异常，派发结果未知，需先核对后态 |
+| FOREGROUND_CHANGED | 活动窗口已不属于本帧应用，未派发。不应提示模型换控件重试 |
+
+五类失败按码区分，消费者不依赖 message：目标失效为 `NODE_NOT_FOUND` / `STALE_NODE`，能力不符为 `NODE_NOT_ACTIONABLE`，前台变化为 `FOREGROUND_CHANGED`（节点动作因帧绑定表现为 `NODE_NOT_FOUND`），系统拒绝为 `ACTION_REJECTED` / `PERMISSION_DENIED`，结果未知为 `EXECUTION_ERROR`。
 
 核心调度将输入动作的成功结果转换为 JSON 后，可采用以下格式。
 
@@ -219,6 +222,8 @@ SDK 需要 Android API 37 和 Build-Tools 37.0.0。项目本身的 AIDL 协议�
 | 不可点击 | `click("agent-smoke", "n-root")` | NODE_NOT_ACTIONABLE / 8 ms | 点击计数保持 1 |
 | 滑动 | `swipe(540, 1920, 540, 960, 450)` | SUCCESS / 524 ms | ScrollView 的 scrollY 从 0 增加至 1257 px |
 | 返回 | `back()` | SUCCESS / 13 ms | Activity 退出前台，ADB 核对前台应用变化 |
+
+2026-12-22 在同一 AVD 上以 L5 改动重跑 `device-agent-action-check`，9 步与预期一致：启动 31 ms，等待 601 ms，点击、长按计数各 0 → 1，输入框为“Agent 蓝牙”，旧编号 `NODE_NOT_FOUND`，不可点击根 `NODE_NOT_ACTIONABLE`，滑动偏移 0 → 1225 px，返回离开 Fixture。首轮被 System UI 无响应弹窗占据前台，点击在解析阶段返回 `NODE_NOT_FOUND`，未派发；点击弹窗“等待”后原脚本重跑通过。
 
 设备脚本位于 `scripts/desktop/commands/check-agent-actions.ts`，固定测试接口仅在 Debug 认证诊断服务中装配。脚本验证真实 fixture 状态、返回码、耗时和 ADB 前台 Activity，生成 `results.json` 及六张实际屏幕截图，并在结束时恢复自动化、匹配和无障碍设置。
 

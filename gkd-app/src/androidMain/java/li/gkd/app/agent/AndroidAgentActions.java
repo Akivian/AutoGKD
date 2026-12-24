@@ -80,8 +80,11 @@ public final class AndroidAgentActions {
         if (root == null) {
             return AgentActionResult.failure(Code.SCREEN_UNAVAILABLE, "Active window root unavailable");
         }
-        if (TextUtils.isEmpty(expectedPackage) || !TextUtils.equals(expectedPackage, root.getPackageName())) {
-            return AgentActionResult.failure(Code.ACTION_REJECTED, "Expected foreground not confirmed");
+        if (TextUtils.isEmpty(expectedPackage)) {
+            return AgentActionResult.failure(Code.ACTION_REJECTED, "No expected foreground is bound");
+        }
+        if (!TextUtils.equals(expectedPackage, root.getPackageName())) {
+            return AgentActionResult.failure(Code.FOREGROUND_CHANGED, "Active window left the expected app");
         }
         return null;
     }
