@@ -145,6 +145,7 @@ fun dashboardPage(
         modifier = Modifier.gkTopAppBarScroll(scroll.scrollBehavior),
         topBar = {
             GkTopAppBar(
+                navigationIcon = { GkHomeBack(vm.homeState) },
                 scrollBehavior = scroll.scrollBehavior,
                 title = { Text(appName) },
                 actions = {

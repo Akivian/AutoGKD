@@ -167,6 +167,7 @@ fun subsManagePage(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             GkMultiSelectionTopAppBar(
+                onNavigateBack = vm.homeState::goBack,
                 selectedMode = isSelectedMode,
                 selectedCount = selectedIds.size,
                 onExitSelection = selectionState::clear,

@@ -253,6 +253,9 @@ class DesktopState(
     companion object {
         private val homePages by lazy {
             mapOf(
+                BottomNavItem.Tasks.key to "tasks",
+                BottomNavItem.Assistant.key to "assistant",
+                BottomNavItem.Tools.key to "tools",
                 BottomNavItem.Dashboard.key to "dashboard",
                 BottomNavItem.SubsManage.key to "subscriptions",
                 BottomNavItem.AppList.key to "apps",
