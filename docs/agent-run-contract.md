@@ -4,9 +4,9 @@
 
 ## 提交与停止
 
-宿主先调用 `host.load()`。null 表示尚未配置，读取异常单独展示。由用户明确触发 `host.save(settings, apiKey)`，保存时需要完整密钥。Android Keystore 保护本地配置，读取时不向页面返回密钥。只有用户主动选择测试连接时才调用 `host.testConnection()`，这会发出一次可能计费的请求。密钥不进入任务、快照或事件。
+宿主先调用 `host.load()`。null 表示尚未配置，读取异常单独展示。由用户明确触发 `host.save(settings, apiKey)`，保存时需要完整密钥。save 会覆盖已保存的配置，不得依赖旧密钥仍可读取。Android Keystore 保护本地配置，读取时不向页面返回密钥。只有用户主动选择测试连接时才调用 `host.testConnection()`，这会发出一次可能计费的请求。密钥不进入任务、快照或事件。
 
-页面 ViewModel 持有输入草稿。提交 AgentRequest 时提供 goal、allowedPackages 和 capability，默认 30 步、300 秒。仅允许缩小已保存的应用与能力范围。不要添加手动起始应用选择。AutoGKD 自身不作为任务目标。启动时若前台为宿主且允许 OPEN_APP，单候选直接启动，多候选由模型从允许列表选择，宿主页面不上传。观察模式要求当前前台已获授权。
+页面 ViewModel 持有输入草稿。提交 AgentRequest 时提供 goal、allowedPackages 和 capability，默认 30 步、300 秒。仅允许缩小已保存的应用与能力范围。不要添加手动起始应用选择。AutoGKD 自身不作为任务目标。启动时若前台为宿主且允许 OPEN_APP，单候选直接启动，多候选由模型从允许列表选择，宿主页面不上传。观察模式要求当前前台已获授权。目前还没有宿主能在观察前切到授权应用，从 AutoGKD 发出的观察任务无法启动，因此 UI 暂不提供 OBSERVE 选项。
 
 能力上限为 OBSERVE（WAIT）、INTERACT（增加 CLICK、SWIPE、BACK、OPEN_APP）和 FULL（再增加 INPUT、LONG_PRESS）。实际能力还取决于设备端接入情况。当前 dev 仅有 Fixture 点击入口。UI 不应把待接入动作展示为已支持。
 

@@ -16,6 +16,7 @@ import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.state.Loadable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import li.gkd.app.agent.AgentCapability
 import li.gkd.app.agent.AgentHost
 import li.gkd.app.agent.AgentSettings
 import li.gkd.app.platform.PlatformResult
@@ -67,7 +68,7 @@ class AgentConfiguration(
     }
 
     fun save(value: AgentSettings, key: String) {
-        if (key.isBlank() || value.model.isBlank() || value.baseUrl.isBlank() ||
+        if (key.isBlank() || value.model.isBlank() || value.baseUrl.isBlank() || value.capability == AgentCapability.OBSERVE ||
             ownPackage in value.allowedPackages || value.allowedPackages.any { it.isBlank() }) return
         val snapshot = value.copy(allowedPackages = value.allowedPackages.toSet())
         perform(ConfigStatus.SAVING, ConfigStatus.SAVE_ERROR) {

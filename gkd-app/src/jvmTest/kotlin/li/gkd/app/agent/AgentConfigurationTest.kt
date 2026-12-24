@@ -127,6 +127,47 @@ class AgentConfigurationTest {
     }
 
     @Test
+    fun observeIsNeitherSavedNorStartedNorRaised() = runBlocking {
+        val host = Host().apply { saved = settings }
+        val config = AgentConfiguration(PlatformResult.Success(host), "self", this)
+        yield()
+        config.save(settings.copy(capability = AgentCapability.OBSERVE), "dummy")
+        yield()
+        assertEquals(settings, host.saved)
+        val composer = TaskComposer(config.runs) { config.state.value.settings }
+        val draft = TaskDraft("read", packages = setOf("a"), level = AgentCapability.OBSERVE)
+        composer.edit(draft)
+        assertEquals(
+            PlatformResult.Success(AgentStart.Rejected(AgentStart.Reason.OUT_OF_SCOPE)),
+            composer.submit(),
+        )
+        assertEquals(draft, composer.draft.value)
+        assertEquals(0, host.starts)
+        composer.edit(draft.copy(level = AgentCapability.INTERACT))
+        composer.submit()
+        assertEquals(1, host.starts)
+    }
+
+    @Test
+    fun savedObserveLimitLoadsUnchangedAndBlocksHigherTask() = runBlocking {
+        val observe = settings.copy(capability = AgentCapability.OBSERVE)
+        val host = Host().apply { saved = observe }
+        val config = AgentConfiguration(PlatformResult.Success(host), "self", this)
+        yield()
+        assertEquals(observe, config.state.value.settings)
+        val composer = TaskComposer(config.runs) { config.state.value.settings }
+        composer.edit(TaskDraft("tap", packages = setOf("a")))
+        assertEquals(
+            PlatformResult.Success(AgentStart.Rejected(AgentStart.Reason.OUT_OF_SCOPE)),
+            composer.submit(),
+        )
+        config.save(settings, "dummy")
+        yield()
+        composer.submit()
+        assertEquals(1, host.starts)
+    }
+
+    @Test
     fun dispatchChecksSavedScopeAtSendTime() = runBlocking {
         val host = Host().apply { saved = settings.copy(allowedPackages = setOf("a", "b", "self")) }
         val config = AgentConfiguration(PlatformResult.Success(host), "self", this)

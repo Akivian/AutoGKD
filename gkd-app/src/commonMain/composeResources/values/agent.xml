@@ -84,7 +84,7 @@
     <string name="host_full">Full interaction</string>
     <string name="host_limit">Capability limit · Actions depend on device support</string>
     <string name="host_choose">Choose allowed apps</string>
-    <string name="host_read">Observe requires an allowed app in the foreground and cannot start directly from Assistant</string>
+    <string name="host_read">Observe cannot start tasks yet. Choose another level in task options or AI settings</string>
     <string name="host_touch">Allows waiting, taps, swipes, back and opening apps. Taps can change device state</string>
     <string name="host_write">Includes basic interaction plus typing and long press. Taps and typing may change data</string>
     <string name="host_remove">Remove %1$s</string>

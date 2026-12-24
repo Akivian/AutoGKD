@@ -84,7 +84,7 @@
     <string name="host_full">完整交互</string>
     <string name="host_limit">能力上限（实际可用动作取决于设备）</string>
     <string name="host_choose">选择授权应用</string>
-    <string name="host_read">仅观察需要授权应用已在前台，当前无法从助手页直接启动此模式</string>
+    <string name="host_read">仅观察暂时无法启动任务，请在任务选项或 AI 配置中选择其他能力级别</string>
     <string name="host_touch">允许等待、点击、滑动、返回和打开应用。点击可能改变设备状态</string>
     <string name="host_write">包含基础交互，还允许输入和长按。点击或输入可能修改数据</string>
     <string name="host_remove">移除 %1$s</string>

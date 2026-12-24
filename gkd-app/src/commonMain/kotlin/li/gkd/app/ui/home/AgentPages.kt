@@ -185,7 +185,7 @@ fun assistantPage(vm: HomeViewModel): ScaffoldExt {
                 if (composer.runs != null && draft.goal.isNotBlank() && !composer.permitted(draft, saved.settings)) {
                     Text(stringResource(Res.string.host_scope_error), style = MaterialTheme.typography.bodySmall)
                 }
-                if (composer.runs != null && draft.level == AgentCapability.OBSERVE) {
+                if (composer.runs != null && AgentCapability.OBSERVE in listOf(draft.level, saved.settings?.capability)) {
                     Text(stringResource(Res.string.host_read), style = MaterialTheme.typography.bodySmall)
                 }
                 if (composer.runs == null) {

@@ -72,7 +72,7 @@ class TaskComposer(capability: PlatformResult<AgentRuns>,
         val saved = authorization()
         val reason = when {
             saved == null -> AgentStart.Reason.MODEL_UNCONFIGURED
-            !saved.permits(request) -> AgentStart.Reason.OUT_OF_SCOPE
+            request.capability == AgentCapability.OBSERVE || !saved.permits(request) -> AgentStart.Reason.OUT_OF_SCOPE
             !saved.consent -> AgentStart.Reason.CONSENT_REQUIRED
             else -> null
         }

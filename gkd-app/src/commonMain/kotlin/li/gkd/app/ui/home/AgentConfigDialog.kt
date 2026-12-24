@@ -41,7 +41,8 @@ private fun ScopePicker(
 ) {
     var picking by remember { mutableStateOf(false) }
     Text(stringResource(Res.string.host_limit), style = MaterialTheme.typography.titleMedium)
-    AgentCapability.entries.filter { limit == null || it <= limit.capability }.forEach { option ->
+    // OBSERVE stays in the contract until a host can open the target app before observing.
+    AgentCapability.entries.filter { it != AgentCapability.OBSERVE && (limit == null || it <= limit.capability) }.forEach { option ->
         TextButton(onClick = { update(selected, option) }) {
             RadioButton(selected = option == level, onClick = null)
             Text(stringResource(option.label), Modifier.padding(start = 8.dp))
@@ -183,7 +184,7 @@ fun ModelSettings(config: AgentConfiguration, dismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(enabled = available && secret.isNotBlank() && value.baseUrl.isNotBlank() &&
-                value.model.isNotBlank(), onClick = {
+                value.model.isNotBlank() && value.capability != AgentCapability.OBSERVE, onClick = {
                 config.save(value, secret)
                 secret = ""
             }) { Text(stringResource(if (replacing && status != ConfigStatus.SAVED) Res.string.host_replace else Res.string.run_save)) }
